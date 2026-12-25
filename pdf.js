@@ -31,14 +31,8 @@
 
   function renderPages(book, section) {
     const measure = document.createElement("canvas").getContext("2d");
-    const summary = section.summary || "";
-    const englishAt = summary.indexOf("English Explanation:");
-    const arabicPart = englishAt >= 0 ? summary.slice(0, englishAt).trim() : summary;
-    const englishPart = englishAt >= 0 ? summary.slice(englishAt + "English Explanation:".length).trim() : "";
-
     const blocks = [
-      { heading: "ملخص القسم", text: arabicPart, rtl: true },
-      ...(englishPart ? [{ heading: "English Explanation", text: englishPart, rtl: false }] : []),
+      { heading: "ملخص القسم", text: section.summary || "", rtl: true },
       { heading: "نقاط هامة", text: section.examPoints || "", rtl: true }
     ];
 

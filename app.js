@@ -651,7 +651,7 @@ function caseCard(item, showSource = false) {
 function renderSection() {
   const { book, section } = findSection(view.bookId, view.sectionId);
   if (!book || !section) return renderBooks();
-  if (!section.summary || !section.summary.includes("English Explanation")) {
+  if (!section.summary || !section.summary.includes("شرح مختلط عربي وإنجليزي")) {
     const generated = generateSectionSummary(book, section);
     section.summary = generated.summary;
     section.examPoints = generated.examPoints;
@@ -1079,7 +1079,15 @@ function generateSectionSummary(book, section) {
     for (const [pattern, text] of expansions) if (pattern.test(title)) { extra = text; break; }
     let english = genericEnglish;
     for (const [pattern, text] of englishExpansions) if (pattern.test(title)) { english = text; break; }
-    return { summary: content.summary + extra + "\n\n" + english, examPoints: content.examPoints };
+    const arabicPoints = extra.split(/\n(?=\d+\))/).map((part) => part.trim()).filter((part) => /^\d+\)/.test(part));
+    const englishPoints = english.split(/\n(?=\d+\))/).map((part) => part.trim()).filter((part) => /^\d+\)/.test(part));
+    let mixed = content.summary + "\n\nشرح مختلط عربي وإنجليزي:";
+    const total = Math.max(arabicPoints.length, englishPoints.length);
+    for (let i = 0; i < total; i++) {
+      if (arabicPoints[i]) mixed += "\n\n" + arabicPoints[i];
+      if (englishPoints[i]) mixed += "\n" + englishPoints[i].replace(/^\d+\)\s*/, "");
+    }
+    return { summary: mixed, examPoints: content.examPoints };
   }
 
   for (const [pattern, content] of topics) if (pattern.test(title)) return expand(content);
@@ -1389,7 +1397,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=31", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=32", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
