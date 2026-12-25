@@ -290,7 +290,7 @@ function navButton(name, icon, label, active) {
     <span class="nav-icon">${icon}</span><span>${label}</span></button>`;
 }
 function backButton() {
-  return `<button class="btn ghost back-btn" data-action="nav" data-view="home">رجوع للصفحة الرئيسية</button>`;
+  return `<button class="btn ghost back-btn" data-action="nav" data-view="home">رجوع للرئيسية</button>`;
 }
 
 /* ---------------- تسجيل الدخول ---------------- */
@@ -1140,7 +1140,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=20", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=21", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
