@@ -1,11 +1,11 @@
-const CACHE_NAME = "intern-doctor-v2";
+const CACHE_NAME = "intern-doctor-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./app.js",
-  "./terms.js",
-  "./firebase-config.js",
+  "./styles.css?v=3",
+  "./app.js?v=3",
+  "./terms.js?v=3",
+  "./firebase-config.js?v=3",
   "./manifest.webmanifest",
   "./icon.svg"
 ];
@@ -36,18 +36,18 @@ self.addEventListener("fetch", (event) => {
   // طلبات Firebase وقاعدة البيانات ما تتخزنش في الكاش.
   if (url.origin !== self.location.origin) return;
 
+  // الصفحة والملفات الأساسية: النت الأول عشان أي تعديل جديد يظهر على طول،
+  // والكاش بديل بس لو النت قاطع (أوفلاين).
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached || caches.match("./index.html"));
-      return cached || network;
-    })
+    fetch(request)
+      .then((response) => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request, { ignoreSearch: true })
+        .then((cached) => cached || caches.match("./index.html")))
   );
 });
