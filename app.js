@@ -1153,14 +1153,43 @@ document.addEventListener("click", (event) => {
     section.examPoints = $("#section-exam").value;
     saveData();
     if (action === "save-summary") { toast("اتحفظ الملخص."); return; }
-    $("#print-area").innerHTML = `
-      <h1>${escapeHtml(section.title)}</h1>
-      <p>${escapeHtml(book.title)}</p>
-      <h2>ملخص القسم</h2><p>${escapeHtml(section.summary || "")}</p>
-      <h2>نقاط امتحان</h2><p>${escapeHtml(section.examPoints || "")}</p>`;
-    document.title = section.title;
-    window.print();
-    document.title = "MedLattice";
+    const overlay = document.createElement("div");
+    overlay.className = "pdf-overlay";
+    overlay.innerHTML = `
+      <div class="pdf-sheet">
+        <h3>حفظ الملخص PDF</h3>
+        <button class="btn block" data-pdf="save">حفظ</button>
+        <button class="btn block ghost" data-pdf="share">مشاركة</button>
+        <button class="btn block ghost" data-pdf="cancel">إلغاء</button>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener("click", async (event) => {
+      const choice = event.target.closest("[data-pdf]")?.dataset.pdf;
+      if (!choice && event.target !== overlay) return;
+      overlay.remove();
+      if (!choice || choice === "cancel") return;
+      const blob = window.makeSummaryPdf(book, section);
+      const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
+      if (choice === "save") {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url; link.download = fileName;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        toast("اتحفظ الملخص PDF على الجهاز.");
+      } else {
+        const file = new File([blob], fileName, { type: "application/pdf" });
+        try {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: section.title });
+          } else if (navigator.share) {
+            await navigator.share({ title: section.title, text: section.summary || "" });
+          } else {
+            toast("المشاركة مش متاحة على الجهاز ده.");
+          }
+        } catch (error) { /* المستخدم لغى المشاركة */ }
+      }
+    });
     return;
   }
 
@@ -1296,7 +1325,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=26", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=27", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

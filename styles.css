@@ -257,3 +257,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--amber); }
 
 .terms-top-row { display: flex; flex-wrap: nowrap; gap: 8px; margin-bottom: 14px; }
 .terms-top-row .btn { flex: 1 1 0; white-space: nowrap; padding: 10px 6px; font-size: .92rem; margin: 0; }
+
+.pdf-overlay{position:fixed;inset:0;background:rgba(10,40,38,.55);display:flex;align-items:flex-end;justify-content:center;z-index:100;padding:16px}
+.pdf-sheet{background:var(--surface,#fff);border-radius:20px;padding:20px;width:min(440px,100%);display:grid;gap:12px}
+.pdf-sheet h3{margin:0;text-align:center}
