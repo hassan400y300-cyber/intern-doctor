@@ -313,7 +313,10 @@ function renderAuth() {
           </div>
           <div class="field">
             <label for="auth-password">الباسورد</label>
-            <input id="auth-password" type="password" autocomplete="${authMode === "login" ? "current-password" : "new-password"}" dir="ltr" required>
+            <div class="password-wrap">
+              <input id="auth-password" type="password" autocomplete="${authMode === "login" ? "current-password" : "new-password"}" dir="ltr" required>
+              <button type="button" id="toggle-password" class="toggle-password" aria-label="إظهار الباسورد" title="إظهار الباسورد">👁</button>
+            </div>
           </div>
           <div id="auth-error" class="error"></div>
           <button class="btn block" type="submit">${authMode === "login" ? "دخول" : "إنشاء الحساب"}</button>
@@ -321,6 +324,16 @@ function renderAuth() {
       </section>
     </div></main>`;
   $("#auth-form").addEventListener("submit", handleAuth);
+  $("#toggle-password").addEventListener("click", () => {
+    const input = $("#auth-password");
+    const button = $("#toggle-password");
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    button.textContent = show ? "🙈" : "👁";
+    button.setAttribute("aria-label", show ? "إخفاء الباسورد" : "إظهار الباسورد");
+    button.title = show ? "إخفاء الباسورد" : "إظهار الباسورد";
+    input.focus();
+  });
 }
 
 async function handleAuth(event) {

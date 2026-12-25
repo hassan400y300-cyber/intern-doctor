@@ -126,6 +126,13 @@ input[type="text"], input[type="password"], input[type="search"], textarea, sele
   background: #0b252e; color: var(--text); padding: 12px 14px; outline: none;
 }
 textarea { min-height: 110px; resize: vertical; line-height: 1.8; }
+.password-wrap { position: relative; }
+.password-wrap input { padding-left: 48px; }
+.toggle-password {
+  position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
+  width: 38px; height: 38px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text); font-size: 1.1rem; cursor: pointer;
+}
 input:focus, textarea:focus, select:focus { border-color: var(--amber); }
 
 /* خانة العدد: من غير أي تظليل أو إطار حوالينها لما يدوس عليها */

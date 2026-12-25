@@ -1,4 +1,4 @@
-const CACHE_NAME = "intern-doctor-v1";
+const CACHE_NAME = "intern-doctor-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
