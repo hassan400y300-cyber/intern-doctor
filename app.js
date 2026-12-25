@@ -1,7 +1,7 @@
 "use strict";
 
 /* ============================================================
-   موقع مذاكرة طب — نسخة GitHub Pages
+   MedLattice — نسخة GitHub Pages
    البيانات منفصلة تمامًا لكل username:
    - محليًا: مفتاح تخزين خاص بكل username على الجهاز.
    - قاعدة البيانات (Firebase Firestore لو الإعدادات اتملت):
@@ -298,8 +298,10 @@ function renderAuth() {
   appEl.innerHTML = `
     <main class="auth-wrap"><div class="auth-card">
       <section class="hero">
-        <h2>موقع مذاكرة طب</h2>
-        <p>مصطلحات وكتب وملخصات واختبارات وحالات، وبيانات كل حساب لوحدها.</p>
+        <div class="hero-en" dir="ltr">
+          <h2>MedLattice</h2>
+          <p>Connect Knowledge And Master Medicine.<br>Your Complete Medical Learning Platform.</p>
+        </div>
       </section>
       <section class="panel">
         <div class="tabs">
@@ -969,7 +971,7 @@ document.addEventListener("click", (event) => {
       <h2>نقاط امتحان</h2><p>${escapeHtml(section.examPoints || "")}</p>`;
     document.title = section.title;
     window.print();
-    document.title = "موقع مذاكرة طب";
+    document.title = "MedLattice";
     return;
   }
 
@@ -1077,7 +1079,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=6", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=7", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
