@@ -651,7 +651,7 @@ function caseCard(item, showSource = false) {
 function renderSection() {
   const { book, section } = findSection(view.bookId, view.sectionId);
   if (!book || !section) return renderBooks();
-  if (!section.summary || !section.summary.includes("شرح شامل")) {
+  if (!section.summary || !section.summary.includes("English Explanation")) {
     const generated = generateSectionSummary(book, section);
     section.summary = generated.summary;
     section.examPoints = generated.examPoints;
@@ -1012,10 +1012,79 @@ function generateSectionSummary(book, section) {
 4) الفحوصات: اختر الفحص الذي يؤكد التشخيص أو يستبعد الخطر، وافهم ماذا تعني نتيجته الطبيعية وغير الطبيعية، ولا تطلب فحوصات لا تغير القرار العلاجي.
 5) العلاج والمضاعفات: العلاج يعالج السبب ويخفف الأعراض ويمنع المضاعفات، مع متابعة الاستجابة والآثار الجانبية. معرفة المضاعفات المتوقعة تساعد على اكتشافها مبكرًا.
 6) نقاط الربط للامتحان: الأسئلة غالبًا تربط عرضًا مميزًا بآلية أو فحص أو علاج محدد، فاحفظ العلاقات السببية لا الحقائق المنفصلة.`;
+
+  const englishExpansions = [
+    [/قلب|أوعية|cardio/i, `English Explanation:
+1) Cardiac cycle: The atria contract first, then the ventricles. Valves open and close according to pressure differences, and heart sounds come from valve closure. A murmur means turbulent flow through a narrowed or leaking valve.
+2) Cardiac output: Stroke volume is end-diastolic volume minus end-systolic volume. It rises with preload and contractility and falls with excessive afterload. Cardiac output equals stroke volume multiplied by heart rate.
+3) Blood pressure: Arterial pressure depends on cardiac output and total peripheral resistance. Baroreceptors regulate it minute by minute, while the kidneys and the renin-angiotensin-aldosterone system control it long term through fluid volume.
+4) Coronary circulation and ischemia: The heart muscle is supplied by the coronary arteries, mostly during diastole. Narrowing causes angina on exertion; sudden blockage by a clot causes myocardial infarction unless the artery is reopened quickly.
+5) Heart failure: When the heart cannot pump enough blood, fluid accumulates in the lungs causing breathlessness and crackles, and in the body causing leg swelling and liver congestion. Treatment reduces fluid and cardiac workload and treats the cause.
+6) Arrhythmias: Abnormal impulse formation or conduction causes rhythm disorders. Atrial fibrillation gives an irregular pulse and clot risk; ventricular tachycardia and fibrillation are life-threatening. The ECG is the key diagnostic test.`],
+    [/تنفسي|رئة|respir|pulm/i, `English Explanation:
+1) Ventilation: Inspiration is active, driven by the diaphragm and intercostal muscles expanding the chest; quiet expiration is passive. Lung compliance is how easily the lungs stretch, and airway resistance rises when airways narrow, as in asthma.
+2) Gas exchange: Oxygen moves from alveoli to blood and carbon dioxide the opposite way, following partial pressure gradients. It depends on surface area, membrane thickness, and blood transit time. Most oxygen travels bound to hemoglobin; most carbon dioxide as bicarbonate.
+3) Control of breathing: Brainstem centers respond mainly to carbon dioxide and blood acidity, and to severe oxygen lack through peripheral chemoreceptors. Carbon dioxide is therefore the strongest drive to breathe.
+4) Ventilation-perfusion mismatch: Blood passing poorly ventilated alveoli leaves unoxygenated, the commonest cause of low blood oxygen in lung disease. Pulmonary embolism is the reverse: ventilated alveoli with too little blood flow.
+5) Obstructive vs restrictive disease: Asthma and COPD narrow the airways, making expiration difficult and reducing FEV1. Restrictive diseases such as fibrosis reduce total lung volume and compliance. Spirometry separates the two patterns.
+6) Infection: Pneumonia fills alveoli with exudate, impairing exchange and causing fever, cough, and sputum. Tuberculosis causes chronic cough, weight loss, and night sweats. Treatment combines the right antimicrobial, oxygen, and support.`],
+    [/كلى|مسالك|renal|kidney/i, `English Explanation:
+1) Glomerular filtration: The glomerulus filters plasma through a fine membrane that passes water, salts, and small waste products but blocks cells and most protein. The filtration rate, estimated from creatinine, is the main index of kidney function.
+2) The tubules: The proximal tubule reabsorbs most water, sodium, glucose, and amino acids. The loop of Henle concentrates urine, and the distal tubule and collecting duct fine-tune sodium, potassium, and water under aldosterone and ADH.
+3) Fluid and electrolytes: The kidneys maintain body fluid volume and sodium, potassium, calcium, and phosphate levels. High potassium is the most dangerous disturbance because it disturbs heart rhythm; sodium disorders mainly affect the brain.
+4) Acid-base balance: The kidneys excrete hydrogen ions and reabsorb bicarbonate, correcting acidity slowly but effectively. In kidney failure acids accumulate, causing metabolic acidosis.
+5) Blood pressure and hormones: The kidneys release renin when perfusion falls, activating angiotensin and aldosterone to raise pressure and retain sodium. They also produce erythropoietin for red cell production and activate vitamin D for calcium absorption.
+6) Kidney diseases: Nephrotic syndrome loses large amounts of protein with swelling and low albumin; glomerulonephritis shows blood and protein in urine with hypertension. Acute kidney injury may be pre-renal, renal, or post-renal. Stones cause severe colic and blood in urine.`],
+    [/هضمي|كبد|gastro|hepat/i, `English Explanation:
+1) Digestion and absorption: Starch digestion starts in the mouth, protein in the stomach, and both finish in the small intestine with pancreatic enzymes and bile. Villi absorb nutrients into blood and lymph; the colon absorbs water and salts.
+2) Motility and secretions: Peristalsis moves food along, and sphincters regulate passage and prevent reflux. Stomach acid kills microbes and activates pepsin; excess acid or weak mucosal protection causes ulcers.
+3) Liver functions: The liver makes albumin and clotting factors, stores glycogen, vitamins, and iron, converts toxic ammonia to urea, breaks down drugs and toxins, and produces bile for fat digestion.
+4) Jaundice and liver disease: Bilirubin rises pre-hepatically from blood breakdown, hepatically from liver inflammation, or post-hepatically from bile duct obstruction. Cirrhosis is chronic scarring that raises portal pressure, causing ascites, esophageal varices, and spleen enlargement.
+5) Pancreas and gallbladder: Acute pancreatitis causes severe upper abdominal pain radiating to the back with vomiting and raised pancreatic enzymes; gallstones and alcohol are the commonest causes. Gallstones cause colic after fatty meals; cholecystitis adds fever and persistent pain.
+6) Bowel diseases: Appendicitis pain moves to the right lower abdomen; bowel obstruction causes pain, vomiting, distension, and no passage of gas. Gastrointestinal bleeding appears as vomited blood or black or bloody stool depending on site and speed.`],
+    [/غدد|سكري|هرمون|endocrin|diabet/i, `English Explanation:
+1) How hormones work: Endocrine glands release hormones into the blood to reach target cells with specific receptors. Most systems use negative feedback: a rising hormone or its effect switches off further release, keeping balance.
+2) Hypothalamus and pituitary: The hypothalamus controls the pituitary with releasing and inhibiting hormones. The anterior pituitary secretes growth hormone, prolactin, and hormones stimulating the thyroid, adrenal, and gonads. The posterior pituitary stores ADH and oxytocin.
+3) Thyroid gland: Its hormones raise metabolic rate, body temperature, and heart rate. Excess causes weight loss, palpitations, tremor, and heat intolerance; deficiency causes sluggishness, weight gain, cold intolerance, and slow pulse. Iodine is essential for hormone production.
+4) Pancreas and blood sugar: Insulin from beta cells moves glucose into cells, stores energy, and lowers blood sugar; glucagon raises it during fasting. Type 1 diabetes is autoimmune insulin deficiency; type 2 is insulin resistance with relative deficiency. Acute complications are ketoacidosis and hypoglycemia; chronic ones damage eyes, kidneys, nerves, and vessels.
+5) Adrenal gland: The cortex secretes cortisol for metabolism and stress, aldosterone for sodium and pressure, and sex hormones. The medulla secretes adrenaline and noradrenaline for fight or flight. Excess cortisol causes Cushing syndrome; deficiency causes Addison disease.
+6) Calcium and bone: Parathyroid hormone raises blood calcium from bone, kidney, and gut; vitamin D aids absorption; calcitonin lowers it. Disturbance affects bones, muscles, and heart rhythm.`],
+    [/عصبي|مخ|أعصاب|neuro/i, `English Explanation:
+1) The neuron and its signal: A neuron carries an electrical action potential along its axon, then passes the signal chemically across the synapse with neurotransmitters such as excitatory glutamate, inhibitory GABA, dopamine, serotonin, and acetylcholine. Myelin speeds conduction; its damage slows signals, as in multiple sclerosis.
+2) Organization: The cerebral cortex handles thinking, voluntary movement, and sensation; the basal ganglia regulate movement; the cerebellum coordinates balance and precision; the brainstem controls breathing, heart, and consciousness; the spinal cord carries signals and runs reflexes.
+3) Sensation and movement: Sensory pathways ascend to the brain and motor pathways descend to muscles. Lesion location follows the pattern of weakness and sensory loss: brain lesions weaken the opposite side, cord lesions weaken below their level, and peripheral nerve lesions weaken only their territory.
+4) Stroke: Ischemic stroke from a clot or blocked artery is commonest; hemorrhagic stroke is from a ruptured vessel. Symptoms are sudden: one-sided weakness, speech difficulty, or vision loss. Time is critical because brain cells die quickly, and CT excludes bleeding before clot-dissolving treatment.
+5) Epilepsy and consciousness: A seizure is excessive synchronized electrical activity causing convulsions, loss of consciousness, or altered sensation depending on its site. Consciousness depends on the cortex and brainstem activating system; it falls with low sugar, low oxygen, toxins, or brain injury.
+6) Infection and degeneration: Meningitis gives fever, neck stiffness, and light sensitivity and needs rapid antibiotics. Parkinson disease is dopamine loss causing resting tremor, slow movement, and rigidity; Alzheimer disease is progressive memory and cognitive decline.`],
+    [/دم|مناعة|hemat|immun/i, `English Explanation:
+1) Blood components: Blood consists of plasma and cells: red cells carry oxygen with hemoglobin, white cells defend against infection, and platelets stop bleeding. Cells are made in the bone marrow under hormones such as renal erythropoietin.
+2) Anemia: Low hemoglobin or red cells cause pallor, fatigue, breathlessness, and palpitations. By cell size: microcytic anemia is usually iron deficiency or thalassemia, macrocytic is B12 or folate deficiency, and normocytic comes from bleeding, chronic disease, or hemolysis.
+3) Hemostasis and clotting: An injured vessel constricts, platelets stick forming a primary plug, then clotting factors build a stable fibrin mesh. Low platelets cause bruising and gum bleeding; clotting factor deficiency causes deep joint and muscle bleeding.
+4) Innate and adaptive immunity: Innate immunity is fast and non-specific: skin, phagocytes, and inflammation. Adaptive immunity is specific and slower the first time but leaves memory: B cells make antibodies and T cells kill infected cells and regulate the response. Vaccination exploits immune memory.
+5) Immune disorders: Allergy is an excessive response to a harmless substance, autoimmune diseases attack the body's own tissues, and immunodeficiency increases severe recurrent infections. Organ transplantation needs immunosuppression to prevent rejection.
+6) Blood cancers: Leukemia is malignant white cell growth in the marrow crowding out normal production, causing anemia, infection, and bleeding. Lymphoma is a lymph node tumor; myeloma is a plasma cell tumor affecting bones and kidneys.`],
+    [/معدية|عدوى|ميكروب|infect/i, `English Explanation:
+1) Microbes and disease: Bacteria, viruses, fungi, and parasites cause disease by invading tissues, releasing toxins, or provoking damaging inflammation. Severity depends on virulence, dose, and the host's immunity and general condition.
+2) Transmission and prevention: Infection spreads by air and droplets, food and water, blood, sexual contact, and insect bites. Prevention rests on hand washing, vaccination, sterilizing instruments, isolating infectious cases, and controlling vectors.
+3) Body response: Fever, inflammation, and raised white cells are defense signs, but an excessive response causes sepsis with low pressure and organ failure. Sepsis is an emergency needing rapid antibiotics, fluids, and monitoring.
+4) Diagnosis: Cultures from blood, urine, or sputum identify the microbe and its sensitivity; serology and molecular tests detect viruses; imaging locates infection and complications. Take samples before antibiotics when possible without delaying treatment in severe cases.
+5) Treatment: Antibiotics treat bacteria only, not viruses; antivirals fit specific cases; antifungals and antiparasitics match their organisms. Drug choice depends on site, likely microbe, allergy, and kidney and liver function; misuse breeds resistance.
+6) Key infections: Pneumonia, urinary infection, meningitis, tuberculosis, viral hepatitis, and malaria each have characteristic symptoms, tests, treatment, and prevention by vaccine or vector control.`]
+  ];
+  const genericEnglish = `English Explanation:
+1) Core idea: First understand this part's function and its relation to other organs, because most diseases appear when that function fails. Always link anatomical structure to physiological function to clinical symptom.
+2) Mechanism of disease: Identify the cause, then the chain of changes it produces in cell, tissue, and organ, and how those changes appear as symptoms the patient reports and signs the examiner finds.
+3) Symptoms and signs: Order them from commonest to most dangerous, watch for red flags needing urgent action, and compare similar conditions by their decisive distinguishing points.
+4) Investigations: Choose the test that confirms the diagnosis or excludes danger, understand what normal and abnormal results mean, and avoid tests that do not change management.
+5) Treatment and complications: Treatment addresses the cause, relieves symptoms, and prevents complications, with monitoring of response and side effects. Knowing expected complications helps detect them early.
+6) Exam links: Questions usually connect a distinctive symptom to a mechanism, test, or specific treatment, so learn causal relationships, not isolated facts.`;
+
   function expand(content) {
     let extra = genericExpansion;
     for (const [pattern, text] of expansions) if (pattern.test(title)) { extra = text; break; }
-    return { summary: content.summary + extra, examPoints: content.examPoints };
+    let english = genericEnglish;
+    for (const [pattern, text] of englishExpansions) if (pattern.test(title)) { english = text; break; }
+    return { summary: content.summary + extra + "\n\n" + english, examPoints: content.examPoints };
   }
 
   for (const [pattern, content] of topics) if (pattern.test(title)) return expand(content);
@@ -1325,7 +1394,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=27", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=28", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

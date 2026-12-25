@@ -49,8 +49,10 @@
       for (const line of lines) {
         if (y > H - margin) newPage();
         ctx.font = block.font;
-        ctx.textAlign = block.align;
-        const x = block.align === "center" ? W / 2 : W - margin;
+        const latin = (line.match(/[A-Za-z]/g) || []).length > (line.match(/[\u0600-\u06FF]/g) || []).length;
+        ctx.direction = latin ? "ltr" : "rtl";
+        ctx.textAlign = block.align === "center" ? "center" : latin ? "left" : "right";
+        const x = block.align === "center" ? W / 2 : latin ? margin : W - margin;
         if (line) ctx.fillText(line, x, y);
         y += lineHeight;
       }
