@@ -689,24 +689,8 @@ function renderSection() {
         <div class="field count-field"><label for="quiz-count">عدد الأسئلة</label>
           <input id="quiz-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
         <button class="btn" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
-        <button class="btn ghost" data-action="generation">أسئلة جديدة</button>
+        <button class="btn ghost" data-action="generate-questions" data-book="${book.id}" data-section="${section.id}">أسئلة جديدة</button>
       </div>
-      <details class="details-box">
-        <summary><strong>ضيف سؤال</strong></summary>
-        <div class="form-grid" style="margin-top:14px">
-          <div class="field"><label for="question-text">السؤال</label><textarea id="question-text"></textarea></div>
-          <div class="field"><label for="question-options">الاختيارات، كل اختيار في سطر</label><textarea id="question-options"></textarea></div>
-          <div class="form-row">
-            <div class="field"><label for="question-answer">رقم الإجابة الصحيحة</label>
-              <select id="question-answer">
-                <option value="0">1</option><option value="1">2</option><option value="2">3</option>
-                <option value="3">4</option><option value="4">5</option><option value="5">6</option>
-              </select></div>
-            <div class="field"><label for="question-explain">الشرح</label><input id="question-explain" type="text"></div>
-          </div>
-          <button class="btn" data-action="add-question" data-book="${book.id}" data-section="${section.id}">إضافة السؤال</button>
-        </div>
-      </details>
       ${section.questions.length ? `<div class="details-box">
         ${section.questions.map((question) => `
           <div class="form-row" style="justify-content:space-between">
@@ -723,19 +707,8 @@ function renderSection() {
         <div class="field count-field"><label for="case-count">عدد الحالات</label>
           <input id="case-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
         <button class="btn" data-action="pick-cases" data-book="${book.id}" data-section="${section.id}">اعرض الحالات</button>
-        <button class="btn ghost" data-action="generation">حالات جديدة</button>
+        <button class="btn ghost" data-action="generate-cases" data-book="${book.id}" data-section="${section.id}">حالات جديدة</button>
       </div>
-      <details class="details-box">
-        <summary><strong>ضيف حالة</strong></summary>
-        <div class="form-grid" style="margin-top:14px">
-          <div class="field"><label for="case-title">عنوان الحالة</label><input id="case-title" type="text"></div>
-          <div class="field"><label for="case-story">الحالة</label><textarea id="case-story"></textarea></div>
-          <div class="field"><label for="case-questions">أسئلة الحالة</label><textarea id="case-questions"></textarea></div>
-          <div class="field"><label for="case-diagnosis">التشخيص</label><textarea id="case-diagnosis"></textarea></div>
-          <div class="field"><label for="case-treatment">العلاج</label><textarea id="case-treatment"></textarea></div>
-          <button class="btn" data-action="add-case" data-book="${book.id}" data-section="${section.id}">إضافة الحالة</button>
-        </div>
-      </details>
     </section>
     ${cases.length ? `<section class="grid cards" style="margin-top:16px">${cases.map((item) => caseCard(item)).join("")}</section>` : ""}`;
 }
@@ -752,12 +725,12 @@ function renderCases() {
         <div class="field count-field"><label for="all-case-count">عدد الحالات</label>
           <input id="all-case-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
         <button class="btn" data-action="pick-all-cases">اعرض الحالات</button>
-        <button class="btn ghost" data-action="generation">حالات جديدة</button>
+        <button class="btn ghost" data-action="generate-all-cases">حالات جديدة</button>
       </div>
     </section>
     ${shown.length
       ? `<section class="grid cards" style="margin-top:16px">${shown.map((item) => caseCard(item, true)).join("")}</section>`
-      : `<section class="card empty" style="margin-top:16px">لسه مفيش حالات محفوظة. ضيف حالة من قسم كتاب.</section>`}`;
+      : `<section class="card empty" style="margin-top:16px">لسه مفيش حالات محفوظة.</section>`}`;
 }
 
 /* ---------------- الاختبار ---------------- */
@@ -1102,6 +1075,34 @@ document.addEventListener("click", (event) => {
   }
 
   /* الأسئلة والاختبار */
+
+  if (action === "generate-questions") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    if (!section) return;
+    const count = countValue("#quiz-count") || 10;
+    const generated = window.generateSectionQuestions(section, count);
+    if (!generated.length) { toast("كل أسئلة القسم موجودة عندك."); return; }
+    generated.forEach((q) => section.questions.unshift({ id: uid(), ...q }));
+    saveData(); render(); toast(`اتولد ${generated.length} سؤال جديد.`); return;
+  }
+  if (action === "generate-cases" || action === "generate-all-cases") {
+    let book, section, count;
+    if (action === "generate-cases") {
+      ({ book, section } = findSection(el.dataset.book, el.dataset.section));
+      count = countValue("#case-count") || 3;
+    } else {
+      book = userData.books[0];
+      section = book?.sections[0];
+      count = countValue("#all-case-count") || 3;
+      if (!section) { toast("ضيف كتاب الأول."); return; }
+    }
+    if (!section) return;
+    const generated = window.generateSectionCases(section, count);
+    if (!generated.length) { toast("كل حالات القسم موجودة عندك."); return; }
+    generated.forEach((c) => section.cases.unshift({ id: uid(), ...c }));
+    pickedCaseIds = null;
+    saveData(); render(); toast(`اتولدت ${generated.length} حالة جديدة.`); return;
+  }
   if (action === "add-question") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     const text = $("#question-text").value.trim();
@@ -1205,7 +1206,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=24", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=25", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
