@@ -251,3 +251,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--amber); }
   .hero { padding: 24px 20px; }
   .form-row > .btn { flex: 1 1 160px; }
 }
+
+.mode-row { flex-wrap: nowrap; }
+.mode-row .btn { flex: 1 1 0; white-space: nowrap; }
