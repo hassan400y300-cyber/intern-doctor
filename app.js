@@ -598,10 +598,7 @@ function renderBooks() {
       <div class="form-grid">
         <div class="field"><label for="book-title">اسم الكتاب</label>
           <input id="book-title" type="text" placeholder="Guyton and Hall"></div>
-        <div class="field"><label for="book-sections">أقسام الكتاب، كل قسم في سطر</label>
-          <textarea id="book-sections" placeholder="القلب والأوعية&#10;الجهاز التنفسي&#10;الكلى"></textarea></div>
         <button class="btn" data-action="add-book">إضافة الكتاب</button>
-        <button class="btn ghost" data-action="generation">تقسيم الكتاب تلقائيًا</button>
       </div>
     </section>
     <div class="section-head"><h2>كتبي</h2></div>
@@ -889,6 +886,27 @@ async function addTermAuto() {
   saveData(); render(); toast("اتضاف المصطلح.");
 }
 
+
+function autoBookSections(title) {
+  const t = title.toLowerCase();
+  const templates = [
+    [/guyton|physiology|وظائف الأعضاء|فسيولوجي/, ["مقدمة في وظائف الأعضاء", "الخلية و النقل عبر الغشاء", "القلب و الأوعية", "الجهاز التنفسي", "الكلى و توازن السوائل", "الجهاز الهضمي", "الغدد الصماء", "الجهاز العصبي", "العضلات", "الدم و المناعة"]],
+    [/harrison|internal medicine|باطنة/, ["مقدمة", "الأمراض المعدية", "القلب و الأوعية", "الجهاز التنفسي", "الكلى و المسالك", "الجهاز الهضمي و الكبد", "الغدد و السكري", "الدم و الأورام", "الجهاز العصبي", "الروماتيزم و المناعة"]],
+    [/robbins|pathology|باثولوجي/, ["إصابة الخلية و موتها", "الالتهاب", "إصلاح الأنسجة", "اضطرابات الدورة الدموية", "الأمراض الوراثية", "المناعة", "الأورام", "الأمراض المعدية", "القلب و الأوعية", "الرئة", "الكلى", "الكبد"]],
+    [/netter|anatomy|تشريح/, ["الرأس و الرقبة", "الظهر و العمود الفقري", "الصدر", "البطن", "الحوض", "الطرف العلوي", "الطرف السفلي"]],
+    [/katzung|pharmacology|فارماكولوجي|أدوية/, ["مبادئ علم الأدوية", "الجهاز العصبي الذاتي", "القلب و الأوعية", "الجهاز العصبي المركزي", "الهرمونات", "مضادات الميكروبات", "أدوية السرطان", "السموم"]],
+    [/first aid/, ["الكيمياء الحيوية", "المناعة", "الميكروبيولوجي", "الباثولوجي", "الفارماكولوجي", "القلب و الأوعية", "الجهاز التنفسي", "الكلى", "الجهاز الهضمي", "الجهاز العصبي"]],
+    [/biochem|كيمياء حيوية/, ["الأحماض الأمينية و البروتينات", "الإنزيمات", "الكربوهيدرات", "الدهون", "الأحماض النووية", "الفيتامينات", "الهرمونات"]],
+    [/microbiology|ميكروبيولوجي|بكتيريا/, ["البكتيريا", "الفيروسات", "الفطريات", "الطفيليات", "المناعة", "مضادات الميكروبات"]],
+    [/surgery|جراحة/, ["مبادئ الجراحة", "السوائل و الأملاح", "الصدمة", "الجروح و الالتئام", "جراحة البطن", "جراحة الصدر", "جراحة الأوعية", "الطوارئ"]],
+    [/pediatric|أطفال/, ["النمو و التطور", "التغذية", "حديثي الولادة", "الأمراض المعدية", "القلب", "الجهاز التنفسي", "الجهاز الهضمي", "الجهاز العصبي"]],
+    [/obstetric|gynecol|نساء|توليد/, ["الحمل الطبيعي", "الولادة", "مضاعفات الحمل", "أمراض النساء", "الأورام النسائية", "العقم و الخصوبة"]]
+  ];
+  for (const [pattern, sections] of templates) if (pattern.test(t)) return sections;
+  return ["مقدمة", "القلب و الأوعية", "الجهاز التنفسي", "الجهاز الهضمي و الكبد", "الكلى و المسالك",
+    "الغدد و السكري", "الدم و المناعة", "الجهاز العصبي", "العضلات و العظام", "الأمراض المعدية"];
+}
+
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
   if (!el) return;
@@ -969,14 +987,14 @@ document.addEventListener("click", (event) => {
   if (action === "add-book") {
     const title = $("#book-title").value.trim();
     if (!title) { toast("اكتب اسم الكتاب."); return; }
-    const sectionTitles = $("#book-sections").value.split("\n").map((line) => line.trim()).filter(Boolean);
+    const sectionTitles = autoBookSections(title);
     userData.books.unshift({
       id: uid(), title,
-      sections: (sectionTitles.length ? sectionTitles : ["القسم الأول"]).map((sectionTitle) => ({
+      sections: sectionTitles.map((sectionTitle) => ({
         id: uid(), title: sectionTitle, summary: "", examPoints: "", questions: [], cases: []
       }))
     });
-    saveData(); render(); toast("اتضاف الكتاب."); return;
+    saveData(); render(); toast(`اتقسم الكتاب لـ ${sectionTitles.length} قسم.`); return;
   }
   if (action === "delete-book") {
     event.stopPropagation();
@@ -1122,7 +1140,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=19", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=20", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
