@@ -671,15 +671,10 @@ function renderSection() {
         <div class="field"><label for="section-exam">نقاط امتحان</label>
           <textarea id="section-exam">${escapeHtml(section.examPoints || "")}</textarea></div>
         <div class="form-row">
-          <button class="btn" data-action="save-summary" data-book="${book.id}" data-section="${section.id}">حفظ الملخص</button>
+          <button class="btn" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">حفظ PDF</button>
           <button class="btn ghost" data-action="generate-summary" data-book="${book.id}" data-section="${section.id}">ملخص جديد</button>
         </div>
       </div>
-    </section>
-
-    <section class="panel">
-      <h3>حفظ الملخص PDF</h3>
-      <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">حفظ PDF</button>
     </section>
 
     <section class="panel">
@@ -1394,7 +1389,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=28", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=29", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
