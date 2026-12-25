@@ -19,7 +19,7 @@ let userData = null;
 let view = { name: "home" };
 let authMode = "login";
 let syncState = "local"; // local | syncing | synced | offline
-let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false };
+let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
 let quizState = null;
 let pickedCaseIds = null;
 
@@ -387,7 +387,7 @@ async function handleAuth(event) {
   userData = loadLocalData(username);
   saveLocalData(); // كاش محلي منفصل لكل username من أول دخول
   localStorage.setItem(LS_SESSION, username);
-  termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false };
+  termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
   quizState = null;
   pickedCaseIds = null;
   history.replaceState({ view: "home" }, "", "#home");
@@ -533,8 +533,9 @@ function renderTerms() {
     </section>
 
     <section class="panel">
-      <h3>مصطلحات جديدة</h3>
-      <div class="form-row">
+      <button class="btn ghost" data-action="toggle-new-terms">مصطلحات جديدة</button>
+      ${termState.newOpen ? `
+      <div class="form-row" style="margin-top:14px">
         <div class="field">
           <label for="new-term-section">اكتب القسم اللي عاوز فيه المصطلحات</label>
           <input id="new-term-section" type="text" placeholder="القلب، الجراحة العامة، طب الأطفال، الأشعة">
@@ -545,7 +546,7 @@ function renderTerms() {
         </div>
         <button class="btn" data-action="new-terms">مصطلحات جديدة</button>
       </div>
-      <p class="muted small">اكتب أي قسم يعجبك، أو سيب الخانة فاضية واختار قسم من فوق.</p>
+      <p class="muted small">اكتب أي قسم يعجبك، أو سيب الخانة فاضية واختار قسم من فوق.</p>` : ""}
     </section>
 
     <section class="panel">
@@ -950,6 +951,7 @@ document.addEventListener("click", (event) => {
     toast(`مصطلحات جديدة: ${picked.length}`);
     return;
   }
+  if (action === "toggle-new-terms") { termState.newOpen = !termState.newOpen; render(); return; }
   if (action === "toggle-add-term") { termState.addOpen = !termState.addOpen; render(); return; }
   if (action === "add-term") { addTermAuto(); return; }
   if (action === "delete-term") {
@@ -1115,7 +1117,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=13", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=14", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
