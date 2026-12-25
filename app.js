@@ -413,7 +413,13 @@ function allTerms() {
   const seed = (window.SEED_TERMS || []).map((term) => ({
     id: `seed:${term.en.toLowerCase()}`, ...term, definition: "", example: "", custom: false
   }));
-  return [...userData.customTerms, ...seed];
+  const renamed = { "قلب وأوعية": "قلب و أوعية", "كلى ومسالك": "كلى و مسالك", "غدد وسكري": "غدد و سكري",
+    "دم ومناعة": "دم و مناعة", "عضلات وعظام": "عضلات و عظام", "جهاز هضمي وكبد": "جهاز هضمي و كبد",
+    "أطفال ونساء": "أطفال و نساء", "جراحة وطوارئ": "جراحة و طوارئ", "فحوصات وتشخيص": "فحوصات و تشخيص",
+    "بادئات ولواحق": "بادئات و لواحق" };
+  const custom = userData.customTerms.map((term) =>
+    renamed[term.category] ? { ...term, category: renamed[term.category] } : term);
+  return [...custom, ...seed];
 }
 function allQuestions() {
   return userData.books.flatMap((book) => book.sections.flatMap((section) => section.questions));
@@ -829,24 +835,24 @@ document.addEventListener("input", (event) => {
 function termCategoryFor(en) {
   const t = en.toLowerCase();
   const rules = [
-    [/cardio|heart|angin|arrhythm|myocard|arter|aort|valv|hypertens|hypotens|tachycard|bradycard|atrial|ventric/, "قلب وأوعية"],
+    [/cardio|heart|angin|arrhythm|myocard|arter|aort|valv|hypertens|hypotens|tachycard|bradycard|atrial|ventric/, "قلب و أوعية"],
     [/neuro|brain|cerebr|mening|seizure|epilep|stroke|dementia|parkinson|migraine|coma|paralys/, "جهاز عصبي"],
     [/pulm|lung|respir|asthm|pneumon|bronch|pleur|dyspnea|hypox/, "جهاز تنفسي"],
-    [/gastro|hepat|liver|intestin|colon|gastr|pancrea|gallbladder|jaundice|cirrhosis|diarrhea|constipat/, "جهاز هضمي وكبد"],
-    [/nephro|renal|kidney|urinar|urine|bladder|prostat|dialysis/, "كلى ومسالك"],
-    [/endocrin|diabet|thyroid|adrenal|pituitar|hormon|insulin|obesity/, "غدد وسكري"],
-    [/hemat|anemia|leukem|platelet|hemoglobin|immun|antibod|lymph|transfusion/, "دم ومناعة"],
-    [/osteo|fracture|arthr|muscle|tendon|ligament|sprain|spine|joint/, "عضلات وعظام"],
-    [/pregnan|obstetric|pediatr|neonat|gynec|uter|ovar|menstru|childbirth|fetus/, "أطفال ونساء"],
+    [/gastro|hepat|liver|intestin|colon|gastr|pancrea|gallbladder|jaundice|cirrhosis|diarrhea|constipat/, "جهاز هضمي و كبد"],
+    [/nephro|renal|kidney|urinar|urine|bladder|prostat|dialysis/, "كلى و مسالك"],
+    [/endocrin|diabet|thyroid|adrenal|pituitar|hormon|insulin|obesity/, "غدد و سكري"],
+    [/hemat|anemia|leukem|platelet|hemoglobin|immun|antibod|lymph|transfusion/, "دم و مناعة"],
+    [/osteo|fracture|arthr|muscle|tendon|ligament|sprain|spine|joint/, "عضلات و عظام"],
+    [/pregnan|obstetric|pediatr|neonat|gynec|uter|ovar|menstru|childbirth|fetus/, "أطفال و نساء"],
     [/infect|virus|viral|bacter|sepsis|septic|fungal|parasit|tuberculosis|hepatitis/, "عدوى"],
-    [/surgery|surgical|trauma|emergency|wound|hemorrhage|shock|burn/, "جراحة وطوارئ"],
+    [/surgery|surgical|trauma|emergency|wound|hemorrhage|shock|burn/, "جراحة و طوارئ"],
     [/drug|dose|dosage|tablet|injection|antibiotic|analgesic|anesthes|prescription/, "أدوية"],
-    [/diagnos|biopsy|ultrasound|x-ray|mri|ct scan|ecg|ekg|laboratory|screening/, "فحوصات وتشخيص"],
+    [/diagnos|biopsy|ultrasound|x-ray|mri|ct scan|ecg|ekg|laboratory|screening/, "فحوصات و تشخيص"],
     [/anterior|posterior|proximal|distal|medial|lateral|superior|inferior|anatomy/, "تشريح"],
     [/pain|fatigue|nausea|vomit|dizz|edema|fever|symptom|cough|headache/, "أعراض عامة"]
   ];
   for (const [pattern, category] of rules) if (pattern.test(t)) return category;
-  if (t.startsWith("-") || t.endsWith("-")) return "بادئات ولواحق";
+  if (t.startsWith("-") || t.endsWith("-")) return "بادئات و لواحق";
   return "مصطلحاتي";
 }
 async function addTermAuto() {
@@ -1116,7 +1122,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=17", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=18", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
