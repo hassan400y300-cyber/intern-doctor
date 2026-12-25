@@ -272,7 +272,7 @@ function render() {
         </div>
         <div class="top-actions">
           <span id="sync-chip" class="chip"></span>
-          <button class="icon-btn" data-action="logout" title="تسجيل الخروج" aria-label="تسجيل الخروج">⎋</button>
+          <button class="logout-btn" data-action="logout" title="Log out" aria-label="Log out">Log out</button>
         </div>
       </header>
       ${main}
@@ -305,8 +305,8 @@ function renderAuth() {
       </section>
       <section class="panel">
         <div class="tabs">
-          <button class="tab-btn ${authMode === "login" ? "active" : ""}" data-action="auth-mode" data-mode="login">تسجيل دخول</button>
-          <button class="tab-btn ${authMode === "register" ? "active" : ""}" data-action="auth-mode" data-mode="register">حساب جديد</button>
+          <button class="tab-btn ${authMode === "login" ? "active" : ""}" data-action="auth-mode" data-mode="login">Log in</button>
+          <button class="tab-btn ${authMode === "register" ? "active" : ""}" data-action="auth-mode" data-mode="register">New Account</button>
         </div>
         <form id="auth-form" class="form-grid">
           <div class="field">
@@ -1079,7 +1079,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=7", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=8", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
