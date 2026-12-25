@@ -1,0 +1,1056 @@
+"use strict";
+
+/* ============================================================
+   موقع مذاكرة طب — نسخة GitHub Pages
+   البيانات منفصلة تمامًا لكل username:
+   - محليًا: مفتاح تخزين خاص بكل username على الجهاز.
+   - قاعدة البيانات (Firebase Firestore لو الإعدادات اتملت):
+     مستند واحد لكل مستخدم تحت users/{uid}، وقواعد الأمان في
+     README.md بتمنع أي username يشوف أو يعدّل بيانات غيره.
+   ============================================================ */
+
+const LS_USERS = "internDoctor.users.v1";
+const LS_SESSION = "internDoctor.session.v1";
+const dataKey = (username) => `internDoctor.data.${username}.v1`;
+const pendingKey = (username) => `internDoctor.pendingSync.${username}.v1`;
+
+let currentUser = null;
+let userData = null;
+let view = { name: "home" };
+let authMode = "login";
+let syncState = "local"; // local | syncing | synced | offline
+let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null };
+let quizState = null;
+let pickedCaseIds = null;
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const appEl = $("#app");
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+}
+function shuffle(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+let toastTimer = null;
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+/* ---------------- الحسابات المحلية ---------------- */
+function readUsers() {
+  try { return JSON.parse(localStorage.getItem(LS_USERS)) || {}; }
+  catch { return {}; }
+}
+function writeUsers(users) {
+  localStorage.setItem(LS_USERS, JSON.stringify(users));
+}
+async function hashPassword(password, salt) {
+  const text = `${salt}:${password}`;
+  if (window.crypto?.subtle) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  // بديل بسيط لو المتصفح مش في سياق آمن؛ الباسورد برضه ما بيتخزنش صريح.
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  return (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16);
+}
+function makeSalt() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* ---------------- بيانات كل username ---------------- */
+function emptyData() {
+  return {
+    customTerms: [],
+    learnedTermIds: [],
+    books: [],
+    attempts: [],
+    updatedAt: 0
+  };
+}
+function loadLocalData(username) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(dataKey(username)));
+    if (parsed && typeof parsed === "object") return { ...emptyData(), ...parsed };
+  } catch { /* بيانات تالفة: نبدأ من الصفر */ }
+  return emptyData();
+}
+function saveLocalData() {
+  if (!currentUser || !userData) return;
+  localStorage.setItem(dataKey(currentUser), JSON.stringify(userData));
+}
+function saveData() {
+  if (!currentUser || !userData) return;
+  userData.updatedAt = Date.now();
+  saveLocalData();
+  localStorage.setItem(pendingKey(currentUser), "1");
+  scheduleSyncPush();
+}
+
+/* ============================================================
+   طبقة قاعدة البيانات (Firebase Firestore + Auth)
+   بتشتغل بس لو firebase-config.js فيه إعدادات حقيقية.
+   من غير إعدادات أو من غير نت: الشغل محلي، والمزامنة بتتأجل.
+   ============================================================ */
+const cloud = {
+  config: window.INTERN_DOCTOR_FIREBASE_CONFIG || null,
+  auth: null,
+  db: null,
+  uid: null,
+  username: null,
+  pushTimer: null
+};
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
+async function initCloud(username, password, isRegister) {
+  if (!cloud.config) { syncState = "local"; updateSyncChip(); return; }
+  if (!navigator.onLine) { syncState = "offline"; updateSyncChip(); return; }
+  try {
+    syncState = "syncing"; updateSyncChip();
+    if (!window.firebase) {
+      const base = "https://www.gstatic.com/firebasejs/10.12.2/";
+      await loadScript(base + "firebase-app-compat.js");
+      await loadScript(base + "firebase-auth-compat.js");
+      await loadScript(base + "firebase-firestore-compat.js");
+    }
+    if (!firebase.apps.length) firebase.initializeApp(cloud.config);
+    cloud.auth = firebase.auth();
+    cloud.db = firebase.firestore();
+
+    // كل username له حساب Auth خاص بيه، وبالتالي uid خاص بيه.
+    const email = `${username.toLowerCase()}@intern-doctor.app`;
+    let credential;
+    try {
+      credential = await cloud.auth.signInWithEmailAndPassword(email, password);
+    } catch (error) {
+      if (isRegister || error.code === "auth/user-not-found" || error.code === "auth/invalid-credential") {
+        credential = await cloud.auth.createUserWithEmailAndPassword(email, password);
+      } else {
+        throw error;
+      }
+    }
+    cloud.uid = credential.user.uid;
+    cloud.username = username;
+    await pullFromCloud();
+    await pushToCloud();
+  } catch (error) {
+    console.warn("تعذرت مزامنة قاعدة البيانات:", error);
+    syncState = navigator.onLine ? "local" : "offline";
+    updateSyncChip();
+  }
+}
+
+function cloudDoc() {
+  // مستند المستخدم نفسه بس: users/{uid}
+  return cloud.db.collection("users").doc(cloud.uid);
+}
+
+async function pullFromCloud() {
+  if (!cloud.db || !cloud.uid || cloud.username !== currentUser) return;
+  const snapshot = await cloudDoc().get();
+  if (!snapshot.exists) return;
+  const remote = snapshot.data();
+  if (remote.username !== currentUser) return; // عزل إضافي: ما نقبلش بيانات username تاني
+  const remoteData = remote.data;
+  if (remoteData && (remoteData.updatedAt || 0) > (userData.updatedAt || 0)) {
+    userData = { ...emptyData(), ...remoteData };
+    saveLocalData();
+    localStorage.removeItem(pendingKey(currentUser));
+    render();
+  }
+}
+
+async function pushToCloud() {
+  if (!cloud.db || !cloud.uid || cloud.username !== currentUser) return;
+  if (!navigator.onLine) { syncState = "offline"; updateSyncChip(); return; }
+  try {
+    syncState = "syncing"; updateSyncChip();
+    await cloudDoc().set({
+      username: currentUser,
+      data: userData,
+      updatedAt: userData.updatedAt || Date.now()
+    });
+    localStorage.removeItem(pendingKey(currentUser));
+    syncState = "synced"; updateSyncChip();
+  } catch (error) {
+    console.warn("تعذر رفع البيانات لقاعدة البيانات:", error);
+    syncState = navigator.onLine ? "local" : "offline";
+    updateSyncChip();
+  }
+}
+
+function scheduleSyncPush() {
+  if (!cloud.config) return;
+  clearTimeout(cloud.pushTimer);
+  cloud.pushTimer = setTimeout(pushToCloud, 800);
+}
+
+function updateSyncChip() {
+  const chip = $("#sync-chip");
+  if (!chip) return;
+  const labels = { local: "محلي", syncing: "بيزامن", synced: "متزامن", offline: "أوفلاين" };
+  chip.className = "chip" + (syncState === "synced" ? " synced" : "");
+  chip.innerHTML = `<span class="dot"></span>${labels[syncState] || "محلي"}`;
+}
+
+window.addEventListener("online", () => {
+  if (cloud.uid) { pullFromCloud().then(pushToCloud); }
+  else if (currentUser) syncState = "local";
+  updateSyncChip();
+});
+window.addEventListener("offline", () => { syncState = "offline"; updateSyncChip(); });
+
+/* ---------------- التنقل ---------------- */
+function navigate(name, params = {}, push = true) {
+  view = { name, ...params };
+  if (push) history.pushState({ view: name }, "", `#${name}`);
+  render();
+  window.scrollTo({ top: 0 });
+}
+window.addEventListener("popstate", () => {
+  // زر رجوع الموبايل/المتصفح يرجع للصفحة الرئيسية.
+  if (currentUser && view.name !== "home") {
+    view = { name: "home" };
+    render();
+    window.scrollTo({ top: 0 });
+  }
+});
+
+function render() {
+  if (!currentUser) return renderAuth();
+  const views = {
+    home: renderHome,
+    terms: renderTerms,
+    books: renderBooks,
+    book: renderBook,
+    section: renderSection,
+    cases: renderCases,
+    quiz: renderQuiz
+  };
+  const main = (views[view.name] || renderHome)();
+  const navActive = { home: "home", terms: "terms", books: "books", book: "books", section: "books", quiz: "books", cases: "cases" }[view.name];
+  appEl.innerHTML = `
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">✚</div>
+          <div>
+            <h1>أهلًا يا ${escapeHtml(currentUser)}</h1>
+            <p>@${escapeHtml(currentUser)}</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="sync-chip" class="chip"></span>
+          <button class="icon-btn" data-action="logout" title="تسجيل الخروج" aria-label="تسجيل الخروج">⎋</button>
+        </div>
+      </header>
+      ${main}
+    </div>
+    <nav class="bottom-nav"><div class="bottom-nav-inner">
+      ${navButton("home", "⌁", "الرئيسية", navActive)}
+      ${navButton("books", "▦", "الكتب", navActive)}
+      ${navButton("terms", "▤", "المصطلحات", navActive)}
+      ${navButton("cases", "♡", "الحالات", navActive)}
+    </div></nav>`;
+  updateSyncChip();
+}
+function navButton(name, icon, label, active) {
+  return `<button class="nav-btn ${active === name ? "active" : ""}" data-action="nav" data-view="${name}">
+    <span class="nav-icon">${icon}</span><span>${label}</span></button>`;
+}
+function backButton() {
+  return `<button class="btn ghost back-btn" data-action="nav" data-view="home">رجوع للصفحة الرئيسية</button>`;
+}
+
+/* ---------------- تسجيل الدخول ---------------- */
+function renderAuth() {
+  appEl.innerHTML = `
+    <main class="auth-wrap"><div class="auth-card">
+      <section class="hero">
+        <h2>موقع مذاكرة طب</h2>
+        <p>مصطلحات وكتب وملخصات واختبارات وحالات، وبيانات كل حساب لوحدها.</p>
+      </section>
+      <section class="panel">
+        <div class="tabs">
+          <button class="tab-btn ${authMode === "login" ? "active" : ""}" data-action="auth-mode" data-mode="login">تسجيل دخول</button>
+          <button class="tab-btn ${authMode === "register" ? "active" : ""}" data-action="auth-mode" data-mode="register">حساب جديد</button>
+        </div>
+        <form id="auth-form" class="form-grid">
+          <div class="field">
+            <label for="auth-username">username</label>
+            <input id="auth-username" type="text" autocomplete="username" dir="ltr" required>
+          </div>
+          <div class="field">
+            <label for="auth-password">الباسورد</label>
+            <input id="auth-password" type="password" autocomplete="${authMode === "login" ? "current-password" : "new-password"}" dir="ltr" required>
+          </div>
+          <div id="auth-error" class="error"></div>
+          <button class="btn block" type="submit">${authMode === "login" ? "دخول" : "إنشاء الحساب"}</button>
+        </form>
+      </section>
+    </div></main>`;
+  $("#auth-form").addEventListener("submit", handleAuth);
+}
+
+async function handleAuth(event) {
+  event.preventDefault();
+  const username = $("#auth-username").value.trim();
+  const password = $("#auth-password").value;
+  const errorEl = $("#auth-error");
+  errorEl.textContent = "";
+
+  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
+    errorEl.textContent = "الـ username يكون من 3 لـ 32 حرف أو رقم، من غير مسافات.";
+    return;
+  }
+  if (password.length < 6) {
+    errorEl.textContent = "الباسورد يكون 6 حروف أو أرقام على الأقل.";
+    return;
+  }
+
+  const users = readUsers();
+  const isRegister = authMode === "register";
+  if (isRegister) {
+    if (users[username]) { errorEl.textContent = "الـ username ده موجود، سجّل دخول."; return; }
+    const salt = makeSalt();
+    users[username] = { salt, hash: await hashPassword(password, salt), createdAt: Date.now() };
+    writeUsers(users);
+  } else {
+    const record = users[username];
+    if (!record || record.hash !== await hashPassword(password, record.salt)) {
+      errorEl.textContent = "الـ username أو الباسورد غلط.";
+      return;
+    }
+  }
+
+  currentUser = username;
+  userData = loadLocalData(username);
+  saveLocalData(); // كاش محلي منفصل لكل username من أول دخول
+  localStorage.setItem(LS_SESSION, username);
+  termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null };
+  quizState = null;
+  pickedCaseIds = null;
+  history.replaceState({ view: "home" }, "", "#home");
+  view = { name: "home" };
+  render();
+  initCloud(username, password, isRegister);
+}
+
+async function logout() {
+  try { if (cloud.auth) await cloud.auth.signOut(); } catch { /* الخروج المحلي يكفي */ }
+  cloud.uid = null;
+  cloud.username = null;
+  currentUser = null;
+  userData = null;
+  quizState = null;
+  localStorage.removeItem(LS_SESSION);
+  authMode = "login";
+  render();
+}
+
+/* ---------------- حسابات سريعة ---------------- */
+function allTerms() {
+  const seed = (window.SEED_TERMS || []).map((term) => ({
+    id: `seed:${term.en.toLowerCase()}`, ...term, definition: "", example: "", custom: false
+  }));
+  return [...userData.customTerms, ...seed];
+}
+function allQuestions() {
+  return userData.books.flatMap((book) => book.sections.flatMap((section) => section.questions));
+}
+function allCases() {
+  return userData.books.flatMap((book) =>
+    book.sections.flatMap((section) =>
+      section.cases.map((item) => ({ ...item, bookTitle: book.title, sectionTitle: section.title, bookId: book.id, sectionId: section.id }))));
+}
+function findBook(bookId) { return userData.books.find((book) => book.id === bookId); }
+function findSection(bookId, sectionId) {
+  const book = findBook(bookId);
+  return { book, section: book?.sections.find((section) => section.id === sectionId) };
+}
+
+/* ---------------- الصفحة الرئيسية ---------------- */
+function renderHome() {
+  const attempts = userData.attempts;
+  const totalAnswered = attempts.reduce((sum, item) => sum + item.total, 0);
+  const totalCorrect = attempts.reduce((sum, item) => sum + item.correct, 0);
+  const accuracy = totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
+  const stats = [
+    ["books", userData.books.length, "كتاب"],
+    ["terms", userData.learnedTermIds.length, "مصطلح حفظته"],
+    ["books", allQuestions().length, "سؤال محفوظ"],
+    ["cases", allCases().length, "حالة"],
+    ["books", attempts.length, "اختبار خلصته"],
+    ["books", `${accuracy}%`, "الدقة"]
+  ];
+  return `
+    <section class="hero clickable" data-action="nav" data-view="books">
+      <h2>جاهز تذاكر يا ${escapeHtml(currentUser)}؟</h2>
+      <p>ابعت اسم الكتاب ويتقسم لأقسامه، وكل قسم له ملخص واختبارات وحالات بالعدد اللي تحدده ومن غير تكرار.</p>
+      <div class="hero-actions">
+        <button class="btn" data-action="nav" data-view="books">ابدأ كتاب جديد</button>
+        <button class="btn secondary" data-action="nav" data-view="terms">راجع المصطلحات</button>
+      </div>
+    </section>
+    <section class="grid stats">
+      ${stats.map(([target, num, label]) => `
+        <article class="card clickable" data-action="nav" data-view="${target}">
+          <div class="stat-num">${num}</div><div class="stat-label">${label}</div>
+        </article>`).join("")}
+    </section>
+    <div class="section-head" data-action="nav" data-view="books"><h2>كتبي</h2><span>افتح الكتب</span></div>
+    ${userData.books.length ? `<section class="grid cards">
+      ${userData.books.map((book) => `
+        <article class="card clickable" data-action="open-book" data-book="${book.id}">
+          <h3>${escapeHtml(book.title)}</h3>
+          <p>${book.sections.length} قسم</p>
+        </article>`).join("")}
+    </section>` : `<section class="card clickable empty" data-action="nav" data-view="books">لسه مفيش كتب. اضغط هنا وضيف أول كتاب.</section>`}
+    <div class="section-head" data-action="nav" data-view="terms"><h2>المصطلحات الطبية</h2><span>افتح المصطلحات</span></div>
+    <section class="grid cards">
+      <article class="card clickable" data-action="nav" data-view="terms">
+        <h3>قاموس المصطلحات</h3><p>${allTerms().length} مصطلح وبطاقات حفظ</p>
+      </article>
+      <article class="card clickable" data-action="nav" data-view="cases">
+        <h3>الحالات المرضية</h3><p>${allCases().length} حالة محفوظة</p>
+      </article>
+    </section>`;
+}
+
+/* ---------------- المصطلحات ---------------- */
+function termCategories() {
+  return ["الكل", ...new Set(allTerms().map((term) => term.category).filter(Boolean))];
+}
+function filteredTerms() {
+  const query = termState.query.trim().toLowerCase();
+  return allTerms().filter((term) => {
+    if (termState.studyIds && !termState.studyIds.includes(term.id)) return false;
+    if (termState.category !== "الكل" && term.category !== termState.category) return false;
+    if (!query) return true;
+    return term.en.toLowerCase().includes(query) || term.ar.includes(termState.query.trim()) ||
+      (term.definition || "").includes(termState.query.trim());
+  });
+}
+function termCard(term) {
+  const learned = userData.learnedTermIds.includes(term.id);
+  return `<article class="card term-card">
+    <div class="term-en">${escapeHtml(term.en)}</div>
+    <div class="term-ar">${escapeHtml(term.ar)}</div>
+    ${term.definition ? `<div class="term-def">${escapeHtml(term.definition)}</div>` : ""}
+    ${term.example ? `<div class="term-def ltr">${escapeHtml(term.example)}</div>` : ""}
+    <div class="term-meta">
+      <span class="tag">${escapeHtml(term.category)}</span>
+      <span>
+        ${term.custom ? `<button class="learn-btn" data-action="delete-term" data-id="${term.id}">حذف</button>` : ""}
+        <button class="learn-btn ${learned ? "learned" : ""}" data-action="toggle-learned" data-id="${escapeHtml(term.id)}">
+          ${learned ? "حفظته ✓" : "حفظته؟"}</button>
+      </span>
+    </div>
+  </article>`;
+}
+function renderTerms() {
+  const terms = filteredTerms();
+  if (termState.flashIndex >= terms.length) termState.flashIndex = 0;
+  const flashTerm = terms[termState.flashIndex];
+  return `<div class="terms-view">
+    ${backButton()}
+    <section class="panel">
+      <h2>المصطلحات الطبية</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="term-search">ابحث بالإنجليزي أو العربي</label>
+          <input id="term-search" type="search" value="${escapeHtml(termState.query)}" placeholder="Hypertension أو ارتفاع ضغط الدم">
+        </div>
+      </div>
+      <div class="chips">
+        ${termCategories().map((category) => `
+          <button class="chip-btn ${termState.category === category ? "active" : ""}"
+            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join("")}
+      </div>
+      <div class="form-row">
+        <button class="btn ghost" data-action="term-mode" data-mode="list">قائمة</button>
+        <button class="btn ghost" data-action="term-mode" data-mode="flash">بطاقات حفظ</button>
+        ${termState.studyIds ? `<button class="btn ghost" data-action="clear-study">كل المصطلحات</button>` : ""}
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>مصطلحات جديدة</h3>
+      <div class="form-row">
+        <div class="field">
+          <label for="new-term-section">اكتب القسم اللي عاوز فيه المصطلحات</label>
+          <input id="new-term-section" type="text" placeholder="القلب، الجراحة العامة، طب الأطفال، الأشعة">
+        </div>
+        <div class="field count-field">
+          <label for="new-term-count">العدد</label>
+          <input id="new-term-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0">
+        </div>
+        <button class="btn" data-action="new-terms">مصطلحات جديدة</button>
+      </div>
+      <p class="muted small">اكتب أي قسم يعجبك، أو سيب الخانة فاضية واختار قسم من فوق.</p>
+    </section>
+
+    <section class="panel">
+      <h3>ضيف مصطلح</h3>
+      <div class="form-grid">
+        <div class="form-row">
+          <div class="field"><label for="add-term-en">المصطلح بالإنجليزي</label>
+            <input id="add-term-en" type="text" dir="ltr"></div>
+          <div class="field"><label for="add-term-ar">المعنى بالعربي</label>
+            <input id="add-term-ar" type="text"></div>
+          <div class="field"><label for="add-term-category">القسم</label>
+            <input id="add-term-category" type="text"></div>
+        </div>
+        <div class="field"><label for="add-term-definition">الشرح</label>
+          <textarea id="add-term-definition"></textarea></div>
+        <button class="btn" data-action="add-term">إضافة المصطلح</button>
+      </div>
+    </section>
+
+    ${termState.mode === "flash" ? `
+      ${flashTerm ? `
+        <section class="card flashcard" data-action="flip-card">
+          <div>
+            ${termState.flipped
+              ? `<div class="term-ar">${escapeHtml(flashTerm.ar)}</div>
+                 ${flashTerm.definition ? `<p class="term-def">${escapeHtml(flashTerm.definition)}</p>` : ""}
+                 <span class="tag">${escapeHtml(flashTerm.category)}</span>`
+              : `<div class="term-en">${escapeHtml(flashTerm.en)}</div><p class="muted">اضغط عشان تشوف المعنى</p>`}
+          </div>
+        </section>
+        <div class="form-row" style="margin-top:14px">
+          <button class="btn ghost" data-action="flash-prev">اللي قبله</button>
+          <button class="btn ghost" data-action="toggle-learned" data-id="${escapeHtml(flashTerm.id)}">
+            ${userData.learnedTermIds.includes(flashTerm.id) ? "حفظته ✓" : "حفظته؟"}</button>
+          <button class="btn" data-action="flash-next">اللي بعده</button>
+        </div>`
+      : `<section class="card empty">مفيش مصطلحات مطابقة.</section>`}
+    ` : `
+      ${terms.length
+        ? `<section class="grid cards" style="margin-top:16px">${terms.map(termCard).join("")}</section>`
+        : `<section class="card empty" style="margin-top:16px">مفيش مصطلحات مطابقة.</section>`}
+    `}
+  </div>`;
+}
+
+/* ---------------- الكتب والأقسام ---------------- */
+function renderBooks() {
+  return `
+    ${backButton()}
+    <section class="panel">
+      <h2>ابعت اسم الكتاب</h2>
+      <div class="form-grid">
+        <div class="field"><label for="book-title">اسم الكتاب</label>
+          <input id="book-title" type="text" placeholder="Guyton and Hall"></div>
+        <div class="field"><label for="book-sections">أقسام الكتاب، كل قسم في سطر</label>
+          <textarea id="book-sections" placeholder="القلب والأوعية&#10;الجهاز التنفسي&#10;الكلى"></textarea></div>
+        <button class="btn" data-action="add-book">إضافة الكتاب</button>
+        <button class="btn ghost" data-action="generation">تقسيم الكتاب تلقائيًا</button>
+      </div>
+    </section>
+    <div class="section-head"><h2>كتبي</h2></div>
+    ${userData.books.length ? `<section class="grid cards">
+      ${userData.books.map((book) => `
+        <article class="card clickable" data-action="open-book" data-book="${book.id}">
+          <h3>${escapeHtml(book.title)}</h3>
+          <p>${book.sections.length} قسم</p>
+          <div class="form-row" style="margin-top:14px">
+            <button class="btn danger" data-action="delete-book" data-book="${book.id}">حذف الكتاب</button>
+          </div>
+        </article>`).join("")}
+    </section>` : `<section class="card empty">لسه مفيش كتب محفوظة.</section>`}`;
+}
+
+function renderBook() {
+  const book = findBook(view.bookId);
+  if (!book) return renderBooks();
+  return `
+    ${backButton()}
+    <section class="panel">
+      <h2>${escapeHtml(book.title)}</h2>
+      <div class="form-row">
+        <div class="field"><label for="section-title">قسم جديد</label>
+          <input id="section-title" type="text"></div>
+        <button class="btn" data-action="add-section" data-book="${book.id}">إضافة قسم</button>
+      </div>
+    </section>
+    <div class="section-head"><h2>أقسام الكتاب</h2></div>
+    ${book.sections.length ? `<section class="grid cards">
+      ${book.sections.map((section, index) => `
+        <article class="card clickable" data-action="open-section" data-book="${book.id}" data-section="${section.id}">
+          <span class="tag">قسم ${index + 1}</span>
+          <h3 style="margin-top:10px">${escapeHtml(section.title)}</h3>
+          <p>${section.questions.length} سؤال · ${section.cases.length} حالة</p>
+          <div class="form-row" style="margin-top:14px">
+            <button class="btn danger" data-action="delete-section" data-book="${book.id}" data-section="${section.id}">حذف القسم</button>
+          </div>
+        </article>`).join("")}
+    </section>` : `<section class="card empty">لسه مفيش أقسام.</section>`}`;
+}
+
+function caseCard(item, showSource = false) {
+  return `<article class="card">
+    <h3>${escapeHtml(item.title)}</h3>
+    ${showSource ? `<p>${escapeHtml(item.bookTitle)} · ${escapeHtml(item.sectionTitle)}</p>` : ""}
+    <div class="case-story">${escapeHtml(item.story)}</div>
+    ${item.questions ? `<div class="details-box"><strong>أسئلة الحالة</strong>\n${escapeHtml(item.questions)}</div>` : ""}
+    <details class="details-box">
+      <summary><strong>التشخيص والعلاج</strong></summary>
+      <div>${escapeHtml(item.diagnosis || "")}</div>
+      <div>${escapeHtml(item.treatment || "")}</div>
+    </details>
+  </article>`;
+}
+
+function renderSection() {
+  const { book, section } = findSection(view.bookId, view.sectionId);
+  if (!book || !section) return renderBooks();
+  const cases = pickedCaseIds
+    ? section.cases.filter((item) => pickedCaseIds.includes(item.id))
+    : section.cases;
+  return `
+    ${backButton()}
+    <section class="panel">
+      <span class="tag">${escapeHtml(book.title)}</span>
+      <h2 style="margin-top:10px">${escapeHtml(section.title)}</h2>
+      <div class="form-grid">
+        <div class="field"><label for="section-summary">ملخص القسم</label>
+          <textarea id="section-summary" style="min-height:190px">${escapeHtml(section.summary || "")}</textarea></div>
+        <div class="field"><label for="section-exam">نقاط امتحان</label>
+          <textarea id="section-exam">${escapeHtml(section.examPoints || "")}</textarea></div>
+        <div class="form-row">
+          <button class="btn" data-action="save-summary" data-book="${book.id}" data-section="${section.id}">حفظ الملخص</button>
+          <button class="btn ghost" data-action="generation">ملخص جديد</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>حفظ الملخص PDF</h3>
+      <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">حفظ PDF</button>
+    </section>
+
+    <section class="panel">
+      <h3>اختبار القسم</h3>
+      <p class="muted">${section.questions.length} سؤال محفوظ</p>
+      <div class="form-row">
+        <div class="field count-field"><label for="quiz-count">عدد الأسئلة</label>
+          <input id="quiz-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
+        <button class="btn" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
+        <button class="btn ghost" data-action="generation">أسئلة جديدة</button>
+      </div>
+      <details class="details-box">
+        <summary><strong>ضيف سؤال</strong></summary>
+        <div class="form-grid" style="margin-top:14px">
+          <div class="field"><label for="question-text">السؤال</label><textarea id="question-text"></textarea></div>
+          <div class="field"><label for="question-options">الاختيارات، كل اختيار في سطر</label><textarea id="question-options"></textarea></div>
+          <div class="form-row">
+            <div class="field"><label for="question-answer">رقم الإجابة الصحيحة</label>
+              <select id="question-answer">
+                <option value="0">1</option><option value="1">2</option><option value="2">3</option>
+                <option value="3">4</option><option value="4">5</option><option value="5">6</option>
+              </select></div>
+            <div class="field"><label for="question-explain">الشرح</label><input id="question-explain" type="text"></div>
+          </div>
+          <button class="btn" data-action="add-question" data-book="${book.id}" data-section="${section.id}">إضافة السؤال</button>
+        </div>
+      </details>
+      ${section.questions.length ? `<div class="details-box">
+        ${section.questions.map((question) => `
+          <div class="form-row" style="justify-content:space-between">
+            <span>${escapeHtml(question.text)}</span>
+            <button class="btn danger" data-action="delete-question" data-book="${book.id}" data-section="${section.id}" data-id="${question.id}">حذف</button>
+          </div>`).join("")}
+      </div>` : ""}
+    </section>
+
+    <section class="panel">
+      <h3>حالات القسم</h3>
+      <p class="muted">${section.cases.length} حالة محفوظة</p>
+      <div class="form-row">
+        <div class="field count-field"><label for="case-count">عدد الحالات</label>
+          <input id="case-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
+        <button class="btn" data-action="pick-cases" data-book="${book.id}" data-section="${section.id}">اعرض الحالات</button>
+        <button class="btn ghost" data-action="generation">حالات جديدة</button>
+      </div>
+      <details class="details-box">
+        <summary><strong>ضيف حالة</strong></summary>
+        <div class="form-grid" style="margin-top:14px">
+          <div class="field"><label for="case-title">عنوان الحالة</label><input id="case-title" type="text"></div>
+          <div class="field"><label for="case-story">الحالة</label><textarea id="case-story"></textarea></div>
+          <div class="field"><label for="case-questions">أسئلة الحالة</label><textarea id="case-questions"></textarea></div>
+          <div class="field"><label for="case-diagnosis">التشخيص</label><textarea id="case-diagnosis"></textarea></div>
+          <div class="field"><label for="case-treatment">العلاج</label><textarea id="case-treatment"></textarea></div>
+          <button class="btn" data-action="add-case" data-book="${book.id}" data-section="${section.id}">إضافة الحالة</button>
+        </div>
+      </details>
+    </section>
+    ${cases.length ? `<section class="grid cards" style="margin-top:16px">${cases.map((item) => caseCard(item)).join("")}</section>` : ""}`;
+}
+
+function renderCases() {
+  const cases = allCases();
+  const shown = pickedCaseIds ? cases.filter((item) => pickedCaseIds.includes(item.id)) : cases;
+  return `
+    ${backButton()}
+    <section class="panel">
+      <h2>الحالات المرضية</h2>
+      <p class="muted">${cases.length} حالة محفوظة</p>
+      <div class="form-row">
+        <div class="field count-field"><label for="all-case-count">عدد الحالات</label>
+          <input id="all-case-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
+        <button class="btn" data-action="pick-all-cases">اعرض الحالات</button>
+        <button class="btn ghost" data-action="generation">حالات جديدة</button>
+      </div>
+    </section>
+    ${shown.length
+      ? `<section class="grid cards" style="margin-top:16px">${shown.map((item) => caseCard(item, true)).join("")}</section>`
+      : `<section class="card empty" style="margin-top:16px">لسه مفيش حالات محفوظة. ضيف حالة من قسم كتاب.</section>`}`;
+}
+
+/* ---------------- الاختبار ---------------- */
+function renderQuiz() {
+  if (!quizState) return renderBooks();
+  const { questions, index, answers, finished } = quizState;
+  if (finished) {
+    const correct = answers.filter((answer, i) => answer === questions[i].answer).length;
+    return `
+      ${backButton()}
+      <section class="panel" style="text-align:center">
+        <h2>نتيجة الاختبار</h2>
+        <div class="stat-num">${correct} / ${questions.length}</div>
+        <p class="muted">الدقة ${questions.length ? Math.round((correct / questions.length) * 100) : 0}%</p>
+        <div class="form-row" style="justify-content:center;margin-top:18px">
+          <button class="btn" data-action="open-section" data-book="${quizState.bookId}" data-section="${quizState.sectionId}">ارجع للقسم</button>
+          <button class="btn ghost" data-action="nav" data-view="home">الصفحة الرئيسية</button>
+        </div>
+      </section>`;
+  }
+  const question = questions[index];
+  const chosen = answers[index];
+  return `
+    ${backButton()}
+    <section class="panel">
+      <div class="form-row" style="justify-content:space-between">
+        <strong>سؤال ${index + 1} من ${questions.length}</strong>
+        <span class="muted">${escapeHtml(quizState.sectionTitle)}</span>
+      </div>
+      <div class="progress"><div style="width:${((index + 1) / questions.length) * 100}%"></div></div>
+      <h2 style="line-height:1.8">${escapeHtml(question.text)}</h2>
+      ${question.options.map((option, optionIndex) => {
+        let cls = "";
+        if (chosen !== null && optionIndex === question.answer) cls = "correct";
+        else if (chosen === optionIndex) cls = "wrong";
+        return `<button class="quiz-option ${cls}" data-action="answer" data-index="${optionIndex}" ${chosen !== null ? "disabled" : ""}>
+          ${optionIndex + 1}. ${escapeHtml(option)}</button>`;
+      }).join("")}
+      ${chosen !== null ? `
+        ${question.explanation ? `<div class="details-box">${escapeHtml(question.explanation)}</div>` : ""}
+        <button class="btn block" style="margin-top:16px" data-action="next-question">
+          ${index + 1 === questions.length ? "شوف النتيجة" : "السؤال اللي بعده"}</button>` : ""}
+    </section>`;
+}
+
+/* ---------------- الأفعال ---------------- */
+function countValue(id) {
+  const value = parseInt(($(id)?.value || "0").replace(/\D/g, ""), 10);
+  return Number.isFinite(value) ? value : 0;
+}
+
+document.addEventListener("input", (event) => {
+  const target = event.target;
+  if (target.classList?.contains("count-input")) {
+    // أول رقم يكتبه يبدّل الصفر على طول: 0 ثم 5 تبقى 5 مش 05.
+    const digits = target.value.replace(/\D/g, "");
+    target.value = digits ? String(parseInt(digits, 10)) : "0";
+    return;
+  }
+  if (target.id === "term-search") {
+    termState.query = target.value;
+    termState.flashIndex = 0;
+    render();
+    const search = $("#term-search");
+    search.focus();
+    search.setSelectionRange(search.value.length, search.value.length);
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const el = event.target.closest("[data-action]");
+  if (!el) return;
+  const action = el.dataset.action;
+
+  if (action === "auth-mode") { authMode = el.dataset.mode; renderAuth(); return; }
+  if (action === "logout") { logout(); return; }
+  if (action === "nav") {
+    if (el.dataset.view === "cases") pickedCaseIds = null;
+    navigate(el.dataset.view);
+    return;
+  }
+  if (action === "generation") { toast("التوليد في السايت الكامل."); return; }
+  if (action === "open-book") { pickedCaseIds = null; navigate("book", { bookId: el.dataset.book }); return; }
+  if (action === "open-section") {
+    pickedCaseIds = null;
+    navigate("section", { bookId: el.dataset.book, sectionId: el.dataset.section });
+    return;
+  }
+
+  /* المصطلحات */
+  if (action === "term-category") {
+    termState.category = el.dataset.category;
+    termState.studyIds = null;
+    termState.flashIndex = 0;
+    render(); return;
+  }
+  if (action === "term-mode") { termState.mode = el.dataset.mode; termState.flipped = false; render(); return; }
+  if (action === "clear-study") { termState.studyIds = null; render(); return; }
+  if (action === "toggle-learned") {
+    const id = el.dataset.id;
+    const learned = new Set(userData.learnedTermIds);
+    if (learned.has(id)) learned.delete(id); else learned.add(id);
+    userData.learnedTermIds = [...learned];
+    saveData(); render(); return;
+  }
+  if (action === "flip-card") { termState.flipped = !termState.flipped; render(); return; }
+  if (action === "flash-next" || action === "flash-prev") {
+    const total = filteredTerms().length;
+    if (total) {
+      termState.flashIndex = (termState.flashIndex + (action === "flash-next" ? 1 : -1) + total) % total;
+      termState.flipped = false;
+      render();
+    }
+    return;
+  }
+  if (action === "new-terms") {
+    const count = countValue("#new-term-count");
+    if (!count) { toast("اختار العدد."); return; }
+    const wanted = $("#new-term-section").value.trim();
+    const category = wanted || (termState.category !== "الكل" ? termState.category : "");
+    const learned = new Set(userData.learnedTermIds);
+    let pool = allTerms().filter((term) => !learned.has(term.id));
+    if (category) {
+      pool = pool.filter((term) =>
+        term.category === category || term.category.includes(category) || category.includes(term.category));
+    }
+    if (!pool.length) { toast("التوليد في السايت الكامل."); return; }
+    const picked = shuffle(pool).slice(0, count);
+    termState.studyIds = picked.map((term) => term.id);
+    termState.category = "الكل";
+    termState.query = "";
+    termState.mode = "list";
+    render();
+    toast(`مصطلحات جديدة: ${picked.length}`);
+    return;
+  }
+  if (action === "add-term") {
+    const en = $("#add-term-en").value.trim();
+    const ar = $("#add-term-ar").value.trim();
+    if (!en || !ar) { toast("اكتب المصطلح والمعنى."); return; }
+    if (allTerms().some((term) => term.en.toLowerCase() === en.toLowerCase())) {
+      toast("المصطلح ده موجود."); return;
+    }
+    userData.customTerms.unshift({
+      id: `custom:${uid()}`, en, ar,
+      category: $("#add-term-category").value.trim() || "مصطلحاتي",
+      definition: $("#add-term-definition").value.trim(), example: "", custom: true
+    });
+    saveData(); render(); toast("اتضاف المصطلح."); return;
+  }
+  if (action === "delete-term") {
+    userData.customTerms = userData.customTerms.filter((term) => term.id !== el.dataset.id);
+    userData.learnedTermIds = userData.learnedTermIds.filter((id) => id !== el.dataset.id);
+    saveData(); render(); return;
+  }
+
+  /* الكتب */
+  if (action === "add-book") {
+    const title = $("#book-title").value.trim();
+    if (!title) { toast("اكتب اسم الكتاب."); return; }
+    const sectionTitles = $("#book-sections").value.split("\n").map((line) => line.trim()).filter(Boolean);
+    userData.books.unshift({
+      id: uid(), title,
+      sections: (sectionTitles.length ? sectionTitles : ["القسم الأول"]).map((sectionTitle) => ({
+        id: uid(), title: sectionTitle, summary: "", examPoints: "", questions: [], cases: []
+      }))
+    });
+    saveData(); render(); toast("اتضاف الكتاب."); return;
+  }
+  if (action === "delete-book") {
+    event.stopPropagation();
+    if (!confirm("تحذف الكتاب ده؟")) return;
+    userData.books = userData.books.filter((book) => book.id !== el.dataset.book);
+    saveData(); render(); return;
+  }
+  if (action === "add-section") {
+    const book = findBook(el.dataset.book);
+    const title = $("#section-title").value.trim();
+    if (!book || !title) { toast("اكتب اسم القسم."); return; }
+    book.sections.push({ id: uid(), title, summary: "", examPoints: "", questions: [], cases: [] });
+    saveData(); render(); return;
+  }
+  if (action === "delete-section") {
+    event.stopPropagation();
+    if (!confirm("تحذف القسم ده؟")) return;
+    const book = findBook(el.dataset.book);
+    if (book) book.sections = book.sections.filter((section) => section.id !== el.dataset.section);
+    saveData(); render(); return;
+  }
+
+  /* القسم: ملخص وPDF */
+  if (action === "save-summary" || action === "save-pdf") {
+    const { book, section } = findSection(el.dataset.book, el.dataset.section);
+    if (!book || !section) return;
+    section.summary = $("#section-summary").value;
+    section.examPoints = $("#section-exam").value;
+    saveData();
+    if (action === "save-summary") { toast("اتحفظ الملخص."); return; }
+    $("#print-area").innerHTML = `
+      <h1>${escapeHtml(section.title)}</h1>
+      <p>${escapeHtml(book.title)}</p>
+      <h2>ملخص القسم</h2><p>${escapeHtml(section.summary || "")}</p>
+      <h2>نقاط امتحان</h2><p>${escapeHtml(section.examPoints || "")}</p>`;
+    document.title = section.title;
+    window.print();
+    document.title = "موقع مذاكرة طب";
+    return;
+  }
+
+  /* الأسئلة والاختبار */
+  if (action === "add-question") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    const text = $("#question-text").value.trim();
+    const options = $("#question-options").value.split("\n").map((line) => line.trim()).filter(Boolean);
+    const answer = parseInt($("#question-answer").value, 10);
+    if (!section || !text || options.length < 2) { toast("اكتب السؤال واختيارين على الأقل."); return; }
+    if (answer >= options.length) { toast("رقم الإجابة الصحيحة أكبر من الاختيارات."); return; }
+    section.questions.unshift({
+      id: uid(), text, options, answer,
+      explanation: $("#question-explain").value.trim()
+    });
+    saveData(); render(); toast("اتضاف السؤال."); return;
+  }
+  if (action === "delete-question") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    if (section) section.questions = section.questions.filter((q) => q.id !== el.dataset.id);
+    saveData(); render(); return;
+  }
+  if (action === "start-quiz") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    const count = countValue("#quiz-count");
+    if (!count) { toast("اختار عدد الأسئلة."); return; }
+    if (!section?.questions.length) { toast("مفيش أسئلة محفوظة في القسم ده."); return; }
+    // من غير تكرار داخل الاختبار: كل سؤال بيظهر مرة واحدة بس.
+    const questions = shuffle(section.questions).slice(0, count);
+    quizState = {
+      bookId: el.dataset.book, sectionId: el.dataset.section, sectionTitle: section.title,
+      questions, index: 0, answers: Array(questions.length).fill(null), finished: false
+    };
+    navigate("quiz");
+    return;
+  }
+  if (action === "answer") {
+    if (!quizState || quizState.answers[quizState.index] !== null) return;
+    quizState.answers[quizState.index] = parseInt(el.dataset.index, 10);
+    render(); return;
+  }
+  if (action === "next-question") {
+    if (!quizState) return;
+    if (quizState.index + 1 < quizState.questions.length) {
+      quizState.index += 1;
+    } else {
+      quizState.finished = true;
+      const correct = quizState.answers.filter((answer, i) => answer === quizState.questions[i].answer).length;
+      userData.attempts.unshift({
+        id: uid(), date: Date.now(), total: quizState.questions.length, correct,
+        bookId: quizState.bookId, sectionId: quizState.sectionId
+      });
+      saveData();
+    }
+    render(); return;
+  }
+
+  /* الحالات */
+  if (action === "add-case") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    const title = $("#case-title").value.trim();
+    const story = $("#case-story").value.trim();
+    if (!section || !title || !story) { toast("اكتب عنوان الحالة والحالة."); return; }
+    section.cases.unshift({
+      id: uid(), title, story,
+      questions: $("#case-questions").value.trim(),
+      diagnosis: $("#case-diagnosis").value.trim(),
+      treatment: $("#case-treatment").value.trim()
+    });
+    pickedCaseIds = null;
+    saveData(); render(); toast("اتضافت الحالة."); return;
+  }
+  if (action === "pick-cases") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    const count = countValue("#case-count");
+    if (!count) { toast("اختار عدد الحالات."); return; }
+    if (!section?.cases.length) { toast("مفيش حالات محفوظة في القسم ده."); return; }
+    pickedCaseIds = shuffle(section.cases).slice(0, count).map((item) => item.id);
+    render(); return;
+  }
+  if (action === "pick-all-cases") {
+    const count = countValue("#all-case-count");
+    if (!count) { toast("اختار عدد الحالات."); return; }
+    if (!allCases().length) { toast("مفيش حالات محفوظة."); return; }
+    pickedCaseIds = shuffle(allCases()).slice(0, count).map((item) => item.id);
+    render(); return;
+  }
+});
+
+/* ---------------- البداية ---------------- */
+(function init() {
+  const savedUser = localStorage.getItem(LS_SESSION);
+  if (savedUser && readUsers()[savedUser]) {
+    currentUser = savedUser;
+    userData = loadLocalData(savedUser);
+    saveLocalData();
+    view = { name: "home" };
+    history.replaceState({ view: "home" }, "", "#home");
+    render();
+    // من غير باسورد ما نقدرش نفتح جلسة قاعدة بيانات جديدة؛
+    // لو إعدادات Firebase موجودة، تسجيل الدخول من جديد بيكمل المزامنة.
+    syncState = cloud.config ? "local" : "local";
+    updateSyncChip();
+  } else {
+    renderAuth();
+  }
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch((error) =>
+      console.warn("تعذر تشغيل وضع الأوفلاين:", error));
+  }
+})();
