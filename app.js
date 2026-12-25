@@ -19,7 +19,7 @@ let userData = null;
 let view = { name: "home" };
 let authMode = "login";
 let syncState = "local"; // local | syncing | synced | offline
-let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null };
+let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false };
 let quizState = null;
 let pickedCaseIds = null;
 
@@ -387,7 +387,7 @@ async function handleAuth(event) {
   userData = loadLocalData(username);
   saveLocalData(); // كاش محلي منفصل لكل username من أول دخول
   localStorage.setItem(LS_SESSION, username);
-  termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null };
+  termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false };
   quizState = null;
   pickedCaseIds = null;
   history.replaceState({ view: "home" }, "", "#home");
@@ -496,8 +496,6 @@ function termCard(term) {
   return `<article class="card term-card">
     <div class="term-en">${escapeHtml(term.en)}</div>
     <div class="term-ar">${escapeHtml(term.ar)}</div>
-    ${term.definition ? `<div class="term-def">${escapeHtml(term.definition)}</div>` : ""}
-    ${term.example ? `<div class="term-def ltr">${escapeHtml(term.example)}</div>` : ""}
     <div class="term-meta">
       <span class="tag">${escapeHtml(term.category)}</span>
       <span>
@@ -551,20 +549,13 @@ function renderTerms() {
     </section>
 
     <section class="panel">
-      <h3>ضيف مصطلح</h3>
-      <div class="form-grid">
-        <div class="form-row">
-          <div class="field"><label for="add-term-en">المصطلح بالإنجليزي</label>
-            <input id="add-term-en" type="text" dir="ltr"></div>
-          <div class="field"><label for="add-term-ar">المعنى بالعربي</label>
-            <input id="add-term-ar" type="text"></div>
-          <div class="field"><label for="add-term-category">القسم</label>
-            <input id="add-term-category" type="text"></div>
-        </div>
-        <div class="field"><label for="add-term-definition">الشرح</label>
-          <textarea id="add-term-definition"></textarea></div>
+      <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
+      ${termState.addOpen ? `
+      <div class="form-grid" style="margin-top:14px">
+        <div class="field"><label for="add-term-en">المصطلح بالإنجليزي</label>
+          <input id="add-term-en" type="text" dir="ltr" placeholder="Hypertension"></div>
         <button class="btn" data-action="add-term">إضافة المصطلح</button>
-      </div>
+      </div>` : ""}
     </section>
 
     ${termState.mode === "flash" ? `
@@ -573,7 +564,6 @@ function renderTerms() {
           <div>
             ${termState.flipped
               ? `<div class="term-ar">${escapeHtml(flashTerm.ar)}</div>
-                 ${flashTerm.definition ? `<p class="term-def">${escapeHtml(flashTerm.definition)}</p>` : ""}
                  <span class="tag">${escapeHtml(flashTerm.category)}</span>`
               : `<div class="term-en">${escapeHtml(flashTerm.en)}</div><p class="muted">اضغط عشان تشوف المعنى</p>`}
           </div>
@@ -835,6 +825,64 @@ document.addEventListener("input", (event) => {
   }
 });
 
+
+function termCategoryFor(en) {
+  const t = en.toLowerCase();
+  const rules = [
+    [/cardio|heart|angin|arrhythm|myocard|arter|aort|valv|hypertens|hypotens|tachycard|bradycard|atrial|ventric/, "قلب وأوعية"],
+    [/neuro|brain|cerebr|mening|seizure|epilep|stroke|dementia|parkinson|migraine|coma|paralys/, "جهاز عصبي"],
+    [/pulm|lung|respir|asthm|pneumon|bronch|pleur|dyspnea|hypox/, "جهاز تنفسي"],
+    [/gastro|hepat|liver|intestin|colon|gastr|pancrea|gallbladder|jaundice|cirrhosis|diarrhea|constipat/, "جهاز هضمي وكبد"],
+    [/nephro|renal|kidney|urinar|urine|bladder|prostat|dialysis/, "كلى ومسالك"],
+    [/endocrin|diabet|thyroid|adrenal|pituitar|hormon|insulin|obesity/, "غدد وسكري"],
+    [/hemat|anemia|leukem|platelet|hemoglobin|immun|antibod|lymph|transfusion/, "دم ومناعة"],
+    [/osteo|fracture|arthr|muscle|tendon|ligament|sprain|spine|joint/, "عضلات وعظام"],
+    [/pregnan|obstetric|pediatr|neonat|gynec|uter|ovar|menstru|childbirth|fetus/, "أطفال ونساء"],
+    [/infect|virus|viral|bacter|sepsis|septic|fungal|parasit|tuberculosis|hepatitis/, "عدوى"],
+    [/surgery|surgical|trauma|emergency|wound|hemorrhage|shock|burn/, "جراحة وطوارئ"],
+    [/drug|dose|dosage|tablet|injection|antibiotic|analgesic|anesthes|prescription/, "أدوية"],
+    [/diagnos|biopsy|ultrasound|x-ray|mri|ct scan|ecg|ekg|laboratory|screening/, "فحوصات وتشخيص"],
+    [/anterior|posterior|proximal|distal|medial|lateral|superior|inferior|anatomy/, "تشريح"],
+    [/pain|fatigue|nausea|vomit|dizz|edema|fever|symptom|cough|headache/, "أعراض عامة"]
+  ];
+  for (const [pattern, category] of rules) if (pattern.test(t)) return category;
+  if (t.startsWith("-") || t.endsWith("-")) return "بادئات ولواحق";
+  return "مصطلحاتي";
+}
+async function addTermAuto() {
+  const en = $("#add-term-en").value.trim();
+  if (!en) { toast("اكتب المصطلح بالإنجليزي."); return; }
+  if (allTerms().some((term) => term.en.toLowerCase() === en.toLowerCase())) {
+    toast("المصطلح ده موجود."); return;
+  }
+  if (!navigator.onLine) { toast("محتاج نت عشان أترجم المصطلح."); return; }
+  toast("بترجم المصطلح...");
+  let ar = "";
+  try {
+    const response = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=" +
+      encodeURIComponent(en));
+    const data = await response.json();
+    ar = (data && data[0] ? data[0].map((part) => part[0] || "").join("") : "").trim();
+  } catch { ar = ""; }
+  if (!ar) {
+    try {
+      const response = await fetch("https://api.mymemory.translated.net/get?q=" +
+        encodeURIComponent(en) + "&langpair=en|ar");
+      const data = await response.json();
+      const text = (data && data.responseData && data.responseData.translatedText || "").trim();
+      if (text && !text.startsWith("MYMEMORY WARNING")) ar = text;
+    } catch { /* الترجمة فشلت */ }
+  }
+  if (!ar || ar.toLowerCase() === en.toLowerCase()) { toast("معرفتش أترجمه، جرّب تاني."); return; }
+  userData.customTerms.unshift({
+    id: `custom:${uid()}`, en, ar,
+    category: termCategoryFor(en),
+    definition: "", example: "", custom: true
+  });
+  termState.addOpen = false;
+  saveData(); render(); toast("اتضاف المصطلح.");
+}
+
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
   if (!el) return;
@@ -902,20 +950,8 @@ document.addEventListener("click", (event) => {
     toast(`مصطلحات جديدة: ${picked.length}`);
     return;
   }
-  if (action === "add-term") {
-    const en = $("#add-term-en").value.trim();
-    const ar = $("#add-term-ar").value.trim();
-    if (!en || !ar) { toast("اكتب المصطلح والمعنى."); return; }
-    if (allTerms().some((term) => term.en.toLowerCase() === en.toLowerCase())) {
-      toast("المصطلح ده موجود."); return;
-    }
-    userData.customTerms.unshift({
-      id: `custom:${uid()}`, en, ar,
-      category: $("#add-term-category").value.trim() || "مصطلحاتي",
-      definition: $("#add-term-definition").value.trim(), example: "", custom: true
-    });
-    saveData(); render(); toast("اتضاف المصطلح."); return;
-  }
+  if (action === "toggle-add-term") { termState.addOpen = !termState.addOpen; render(); return; }
+  if (action === "add-term") { addTermAuto(); return; }
   if (action === "delete-term") {
     userData.customTerms = userData.customTerms.filter((term) => term.id !== el.dataset.id);
     userData.learnedTermIds = userData.learnedTermIds.filter((id) => id !== el.dataset.id);
@@ -1079,7 +1115,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=12", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=13", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
