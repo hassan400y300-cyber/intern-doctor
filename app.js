@@ -17,6 +17,7 @@ const pendingKey = (username) => `internDoctor.pendingSync.${username}.v1`;
 let currentUser = null;
 let userData = null;
 let view = { name: "home" };
+let viewStack = [];
 let authMode = "login";
 let syncState = "local"; // local | syncing | synced | offline
 let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
@@ -233,18 +234,21 @@ window.addEventListener("offline", () => { syncState = "offline"; updateSyncChip
 
 /* ---------------- التنقل ---------------- */
 function navigate(name, params = {}, push = true) {
+  if (push && currentUser && view.name !== name) viewStack.push(view);
   view = { name, ...params };
   if (push) history.pushState({ view: name }, "", `#${name}`);
   render();
   window.scrollTo({ top: 0 });
 }
+function goBackPage() {
+  const previous = viewStack.pop();
+  view = previous || { name: "home" };
+  render();
+  window.scrollTo({ top: 0 });
+}
 window.addEventListener("popstate", () => {
-  // زر رجوع الموبايل/المتصفح يرجع للصفحة الرئيسية.
-  if (currentUser && view.name !== "home") {
-    view = { name: "home" };
-    render();
-    window.scrollTo({ top: 0 });
-  }
+  // زر رجوع الموبايل/المتصفح يرجع صفحة صفحة.
+  if (currentUser && view.name !== "home") goBackPage();
 });
 
 function render() {
@@ -290,7 +294,7 @@ function navButton(name, icon, label, active) {
     <span class="nav-icon">${icon}</span><span>${label}</span></button>`;
 }
 function backButton() {
-  return `<button class="btn ghost back-btn" data-action="nav" data-view="home">رجوع للرئيسية</button>`;
+  return `<button class="btn ghost back-btn" data-action="go-back">رجوع</button>`;
 }
 
 /* ---------------- تسجيل الدخول ---------------- */
@@ -390,7 +394,7 @@ async function handleAuth(event) {
   termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
   quizState = null;
   pickedCaseIds = null;
-  history.replaceState({ view: "home" }, "", "#home");
+  viewStack = []; history.replaceState({ view: "home" }, "", "#home");
   view = { name: "home" };
   render();
   initCloud(username, password, isRegister);
@@ -914,6 +918,7 @@ document.addEventListener("click", (event) => {
 
   if (action === "auth-mode") { authMode = el.dataset.mode; renderAuth(); return; }
   if (action === "logout") { logout(); return; }
+  if (action === "go-back") { goBackPage(); return; }
   if (action === "nav") {
     if (el.dataset.view === "cases") pickedCaseIds = null;
     navigate(el.dataset.view);
@@ -1130,7 +1135,7 @@ document.addEventListener("click", (event) => {
     userData = loadLocalData(savedUser);
     saveLocalData();
     view = { name: "home" };
-    history.replaceState({ view: "home" }, "", "#home");
+    viewStack = []; history.replaceState({ view: "home" }, "", "#home");
     render();
     // من غير password ما نقدرش نفتح جلسة قاعدة بيانات جديدة؛
     // لو إعدادات Firebase موجودة، تسجيل الدخول من جديد بيكمل المزامنة.
@@ -1140,7 +1145,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=21", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=22", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
