@@ -263,7 +263,6 @@ function render() {
     quiz: renderQuiz
   };
   const main = (views[view.name] || renderHome)();
-  const navActive = { home: "home", terms: "terms", books: "books", book: "books", section: "books", quiz: "books", cases: "cases" }[view.name];
   appEl.innerHTML = `
     <div class="shell">
       <header class="topbar">
@@ -280,18 +279,8 @@ function render() {
         </div>
       </header>
       ${main}
-    </div>
-    <nav class="bottom-nav"><div class="bottom-nav-inner">
-      ${navButton("home", "⌁", "الرئيسية", navActive)}
-      ${navButton("books", "▦", "الكتب", navActive)}
-      ${navButton("terms", "▤", "المصطلحات", navActive)}
-      ${navButton("cases", "♡", "الحالات", navActive)}
-    </div></nav>`;
+    </div>`;
   updateSyncChip();
-}
-function navButton(name, icon, label, active) {
-  return `<button class="nav-btn ${active === name ? "active" : ""}" data-action="nav" data-view="${name}">
-    <span class="nav-icon">${icon}</span><span>${label}</span></button>`;
 }
 function backButton() {
   return `<button class="btn ghost back-btn" data-action="go-back">رجوع</button>`;
@@ -1145,7 +1134,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=22", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=23", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

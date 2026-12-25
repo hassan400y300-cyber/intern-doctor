@@ -37,7 +37,7 @@ a { color: inherit; }
 .small { font-size: .88rem; }
 .hidden { display: none !important; }
 
-.shell { width: min(1080px, 100%); margin: 0 auto; padding: 18px 16px 104px; }
+.shell { width: min(1080px, 100%); margin: 0 auto; padding: 18px 16px 28px; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 8px 2px 16px;
