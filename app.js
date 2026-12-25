@@ -329,7 +329,7 @@ function renderAuth() {
             </div>
           </div>` : ""}
           <div id="auth-error" class="error"></div>
-          <button class="btn block" type="submit">${authMode === "login" ? "دخول" : "إنشاء الحساب"}</button>
+          <button class="btn block" type="submit">${authMode === "login" ? "Entry" : "Create Account"}</button>
         </form>
       </section>
     </div></main>`;
@@ -1079,7 +1079,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=9", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=10", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
