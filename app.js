@@ -533,7 +533,10 @@ function renderTerms() {
     </section>
 
     <section class="panel">
-      <button class="btn ghost" data-action="toggle-new-terms">مصطلحات جديدة</button>
+      <div class="form-row">
+        <button class="btn ghost" data-action="toggle-new-terms">مصطلحات جديدة</button>
+        <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
+      </div>
       ${termState.newOpen ? `
       <div class="form-row" style="margin-top:14px">
         <div class="field">
@@ -547,10 +550,6 @@ function renderTerms() {
         <button class="btn" data-action="new-terms">مصطلحات جديدة</button>
       </div>
       <p class="muted small">اكتب أي قسم يعجبك، أو سيب الخانة فاضية واختار قسم من فوق.</p>` : ""}
-    </section>
-
-    <section class="panel">
-      <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
       ${termState.addOpen ? `
       <div class="form-grid" style="margin-top:14px">
         <div class="field"><label for="add-term-en">المصطلح بالإنجليزي</label>
@@ -1117,7 +1116,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=15", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=16", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
