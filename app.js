@@ -65,7 +65,7 @@ async function hashPassword(password, salt) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
-  // بديل بسيط لو المتصفح مش في سياق آمن؛ الباسورد برضه ما بيتخزنش صريح.
+  // بديل بسيط لو المتصفح مش في سياق آمن؛ password برضه ما بيتخزنش صريح.
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
     const ch = text.charCodeAt(i);
@@ -312,27 +312,37 @@ function renderAuth() {
             <input id="auth-username" type="text" autocomplete="username" dir="ltr" required>
           </div>
           <div class="field">
-            <label for="auth-password">الباسورد</label>
+            <label for="auth-password">password</label>
             <div class="password-wrap">
               <input id="auth-password" type="password" autocomplete="${authMode === "login" ? "current-password" : "new-password"}" dir="ltr" required>
-              <button type="button" id="toggle-password" class="toggle-password" aria-label="إظهار الباسورد" title="إظهار الباسورد"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button type="button" class="toggle-password" data-target="auth-password" aria-label="إظهار password" title="إظهار password"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
           </div>
+          ${authMode === "register" ? `
+          <div class="field">
+            <label for="auth-re-password">re-password</label>
+            <div class="password-wrap">
+              <input id="auth-re-password" type="password" autocomplete="new-password" dir="ltr" required>
+              <button type="button" class="toggle-password" data-target="auth-re-password" aria-label="إظهار re-password" title="إظهار re-password"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </div>
+          </div>` : ""}
           <div id="auth-error" class="error"></div>
           <button class="btn block" type="submit">${authMode === "login" ? "دخول" : "إنشاء الحساب"}</button>
         </form>
       </section>
     </div></main>`;
   $("#auth-form").addEventListener("submit", handleAuth);
-  $("#toggle-password").addEventListener("click", () => {
-    const input = $("#auth-password");
-    const button = $("#toggle-password");
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    button.classList.toggle("showing", show);
-    button.setAttribute("aria-label", show ? "إخفاء الباسورد" : "إظهار الباسورد");
-    button.title = show ? "إخفاء الباسورد" : "إظهار الباسورد";
-    input.focus();
+  document.querySelectorAll(".toggle-password").forEach((button) => {
+    button.addEventListener("click", () => {
+      const input = document.getElementById(button.dataset.target);
+      const label = button.dataset.target === "auth-re-password" ? "re-password" : "password";
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.classList.toggle("showing", show);
+      button.setAttribute("aria-label", (show ? "إخفاء " : "إظهار ") + label);
+      button.title = (show ? "إخفاء " : "إظهار ") + label;
+      input.focus();
+    });
   });
 }
 
@@ -348,12 +358,16 @@ async function handleAuth(event) {
     return;
   }
   if (password.length < 6) {
-    errorEl.textContent = "الباسورد يكون 6 حروف أو أرقام على الأقل.";
+    errorEl.textContent = "password يكون 6 حروف أو أرقام على الأقل.";
     return;
   }
 
   const users = readUsers();
   const isRegister = authMode === "register";
+  if (isRegister && $("#auth-re-password").value !== password) {
+    errorEl.textContent = "password و re-password مش زي بعض.";
+    return;
+  }
   if (isRegister) {
     if (users[username]) { errorEl.textContent = "الـ username ده موجود، سجّل دخول."; return; }
     const salt = makeSalt();
@@ -362,7 +376,7 @@ async function handleAuth(event) {
   } else {
     const record = users[username];
     if (!record || record.hash !== await hashPassword(password, record.salt)) {
-      errorEl.textContent = "الـ username أو الباسورد غلط.";
+      errorEl.textContent = "الـ username أو password غلط.";
       return;
     }
   }
@@ -1055,7 +1069,7 @@ document.addEventListener("click", (event) => {
     view = { name: "home" };
     history.replaceState({ view: "home" }, "", "#home");
     render();
-    // من غير باسورد ما نقدرش نفتح جلسة قاعدة بيانات جديدة؛
+    // من غير password ما نقدرش نفتح جلسة قاعدة بيانات جديدة؛
     // لو إعدادات Firebase موجودة، تسجيل الدخول من جديد بيكمل المزامنة.
     syncState = cloud.config ? "local" : "local";
     updateSyncChip();
@@ -1063,7 +1077,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=5", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=6", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
