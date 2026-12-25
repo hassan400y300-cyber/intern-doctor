@@ -1,5 +1,7 @@
-// إنشاء ملف PDF حقيقي من ملخص القسم (نص عربي مرسوم على صفحات A4).
+// إنشاء ملف PDF جذاب وعصري ومنظم من ملخص القسم (نص عربي وإنجليزي على صفحات A4).
 (function () {
+  const W = 1240, H = 1754, margin = 96;
+
   function wrapLines(ctx, text, maxWidth) {
     const lines = [];
     for (const paragraph of String(text || "").split("\n")) {
@@ -17,47 +19,115 @@
     return lines;
   }
 
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
   function renderPages(book, section) {
-    const W = 1240, H = 1754, margin = 90, lineHeight = 52;
     const measure = document.createElement("canvas").getContext("2d");
-    measure.font = "34px Arial, sans-serif";
+    const summary = section.summary || "";
+    const englishAt = summary.indexOf("English Explanation:");
+    const arabicPart = englishAt >= 0 ? summary.slice(0, englishAt).trim() : summary;
+    const englishPart = englishAt >= 0 ? summary.slice(englishAt + "English Explanation:".length).trim() : "";
+
     const blocks = [
-      { text: section.title, font: "bold 52px Arial, sans-serif", align: "center", gap: 30 },
-      { text: book.title, font: "36px Arial, sans-serif", align: "center", gap: 50 },
-      { text: "ملخص القسم", font: "bold 42px Arial, sans-serif", align: "right", gap: 24 },
-      { text: section.summary || "", font: "34px Arial, sans-serif", align: "right", gap: 50 },
-      { text: "نقاط هامة", font: "bold 42px Arial, sans-serif", align: "right", gap: 24 },
-      { text: section.examPoints || "", font: "34px Arial, sans-serif", align: "right", gap: 0 }
+      { heading: "ملخص القسم", text: arabicPart, rtl: true },
+      ...(englishPart ? [{ heading: "English Explanation", text: englishPart, rtl: false }] : []),
+      { heading: "نقاط هامة", text: section.examPoints || "", rtl: true }
     ];
+
     const pages = [];
     let canvas, ctx, y;
-    function newPage() {
+    function footer(pageNumber) {
+      ctx.fillStyle = "#7fa8a3";
+      ctx.font = "26px Arial, sans-serif";
+      ctx.direction = "ltr";
+      ctx.textAlign = "center";
+      ctx.fillText("MedLattice  •  " + pageNumber, W / 2, H - 48);
+    }
+    function newPage(first) {
       canvas = document.createElement("canvas");
       canvas.width = W; canvas.height = H;
       ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = "#123332";
-      ctx.direction = "rtl";
-      y = margin + 40;
+      ctx.fillStyle = "#fdfaf3";
+      ctx.fillRect(0, 0, W, H);
       pages.push(canvas);
-    }
-    newPage();
-    for (const block of blocks) {
-      ctx.font = block.font;
-      measure.font = block.font;
-      const lines = wrapLines(measure, block.text, W - margin * 2);
-      for (const line of lines) {
-        if (y > H - margin) newPage();
-        ctx.font = block.font;
-        const latin = (line.match(/[A-Za-z]/g) || []).length > (line.match(/[\u0600-\u06FF]/g) || []).length;
-        ctx.direction = latin ? "ltr" : "rtl";
-        ctx.textAlign = block.align === "center" ? "center" : latin ? "left" : "right";
-        const x = block.align === "center" ? W / 2 : latin ? margin : W - margin;
-        if (line) ctx.fillText(line, x, y);
-        y += lineHeight;
+      if (first) {
+        const grad = ctx.createLinearGradient(0, 0, W, 360);
+        grad.addColorStop(0, "#0e7c74");
+        grad.addColorStop(1, "#1cab98");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, 340);
+        ctx.fillStyle = "rgba(255,255,255,.16)";
+        ctx.beginPath(); ctx.arc(W - 120, 40, 190, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(90, 320, 130, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.direction = "ltr";
+        ctx.textAlign = "center";
+        ctx.font = "bold 40px Arial, sans-serif";
+        ctx.fillText("MedLattice", W / 2, 92);
+        ctx.direction = "rtl";
+        ctx.font = "bold 56px Arial, sans-serif";
+        const titleLines = wrapLines(ctx, section.title, W - margin * 2);
+        let ty = 178;
+        for (const line of titleLines.slice(0, 2)) { ctx.fillText(line, W / 2, ty); ty += 70; }
+        ctx.font = "34px Arial, sans-serif";
+        ctx.fillStyle = "rgba(255,255,255,.9)";
+        ctx.fillText(book.title, W / 2, 312);
+        y = 420;
+      } else {
+        ctx.fillStyle = "#0e7c74";
+        ctx.fillRect(0, 0, W, 16);
+        y = 110;
       }
-      y += block.gap;
     }
+    newPage(true);
+
+    for (const block of blocks) {
+      if (y > H - 300) newPage(false);
+      // عنوان القسم داخل شريط مميز
+      ctx.fillStyle = "#e7f4f1";
+      roundRect(ctx, margin, y - 52, W - margin * 2, 78, 20);
+      ctx.fill();
+      ctx.fillStyle = "#0e7c74";
+      const barX = block.rtl ? W - margin - 14 : margin;
+      roundRect(ctx, barX, y - 52, 14, 78, 7);
+      ctx.fill();
+      ctx.fillStyle = "#0b4f4a";
+      ctx.font = "bold 42px Arial, sans-serif";
+      ctx.direction = block.rtl ? "rtl" : "ltr";
+      ctx.textAlign = block.rtl ? "right" : "left";
+      ctx.fillText(block.heading, block.rtl ? W - margin - 40 : margin + 40, y);
+      y += 74;
+
+      ctx.font = "33px Arial, sans-serif";
+      measure.font = "33px Arial, sans-serif";
+      const lines = wrapLines(measure, block.text, W - margin * 2 - 24);
+      for (const line of lines) {
+        if (y > H - 130) newPage(false);
+        if (line) {
+          const latin = (line.match(/[A-Za-z]/g) || []).length > (line.match(/[\u0600-\u06FF]/g) || []).length;
+          const isPoint = /^\d+\)/.test(line.trim()) || line.trim().startsWith("•");
+          ctx.font = isPoint ? "bold 33px Arial, sans-serif" : "33px Arial, sans-serif";
+          ctx.fillStyle = isPoint ? "#0b4f4a" : "#243b39";
+          ctx.direction = latin ? "ltr" : "rtl";
+          ctx.textAlign = latin ? "left" : "right";
+          ctx.fillText(line, latin ? margin + 12 : W - margin - 12, y);
+        }
+        y += 50;
+      }
+      y += 56;
+    }
+    pages.forEach((page, index) => {
+      ctx = page.getContext("2d");
+      footer(index + 1);
+    });
     return pages;
   }
 
