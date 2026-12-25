@@ -219,9 +219,9 @@ function scheduleSyncPush() {
 function updateSyncChip() {
   const chip = $("#sync-chip");
   if (!chip) return;
-  const labels = { local: "محلي", syncing: "بيزامن", synced: "متزامن", offline: "أوفلاين" };
-  chip.className = "chip" + (syncState === "synced" ? " synced" : "");
-  chip.innerHTML = `<span class="dot"></span>${labels[syncState] || "محلي"}`;
+  const isOnline = navigator.onLine;
+  chip.className = "chip" + (isOnline ? " synced" : "");
+  chip.innerHTML = `<span class="dot"></span>${isOnline ? "online" : "offline"}`;
 }
 
 window.addEventListener("online", () => {
@@ -1079,7 +1079,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=10", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=11", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
