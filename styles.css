@@ -75,7 +75,8 @@ a { color: inherit; }
 }
 .hero h2 { margin: 0 0 10px; font-size: clamp(1.7rem, 5vw, 2.6rem); }
 .hero p { margin: 0 0 20px; max-width: 620px; line-height: 1.9; color: rgba(255,255,255,.94); }
-.hero-en { direction: ltr; text-align: left; position: relative; z-index: 1; }
+.hero-en { direction: ltr; text-align: center; position: relative; z-index: 1; }
+.hero-en p { margin-inline: auto; }
 .hero-en p { margin-bottom: 0; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; position: relative; z-index: 1; }
 
