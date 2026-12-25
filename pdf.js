@@ -26,7 +26,7 @@
       { text: book.title, font: "36px Arial, sans-serif", align: "center", gap: 50 },
       { text: "ملخص القسم", font: "bold 42px Arial, sans-serif", align: "right", gap: 24 },
       { text: section.summary || "", font: "34px Arial, sans-serif", align: "right", gap: 50 },
-      { text: "نقاط امتحان", font: "bold 42px Arial, sans-serif", align: "right", gap: 24 },
+      { text: "نقاط هامة", font: "bold 42px Arial, sans-serif", align: "right", gap: 24 },
       { text: section.examPoints || "", font: "34px Arial, sans-serif", align: "right", gap: 0 }
     ];
     const pages = [];

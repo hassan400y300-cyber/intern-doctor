@@ -668,7 +668,7 @@ function renderSection() {
       <div class="form-grid">
         <div class="field"><label for="section-summary">ملخص القسم</label>
           <textarea id="section-summary" style="min-height:420px">${escapeHtml(section.summary || "")}</textarea></div>
-        <div class="field"><label for="section-exam">نقاط امتحان</label>
+        <div class="field"><label for="section-exam">نقاط هامة</label>
           <textarea id="section-exam">${escapeHtml(section.examPoints || "")}</textarea></div>
         <div class="form-row">
           <button class="btn" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">حفظ PDF</button>
@@ -1389,7 +1389,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=29", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=30", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
