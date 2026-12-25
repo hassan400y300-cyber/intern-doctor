@@ -517,7 +517,11 @@ function renderTerms() {
   if (termState.flashIndex >= terms.length) termState.flashIndex = 0;
   const flashTerm = terms[termState.flashIndex];
   return `<div class="terms-view">
-    ${backButton()}
+    <div class="terms-top-row">
+      ${backButton()}
+      <button class="btn ghost" data-action="toggle-new-terms">مصطلحات جديدة</button>
+      <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
+    </div>
     <section class="panel">
       <h2>المصطلحات الطبية</h2>
       <div class="form-grid">
@@ -538,11 +542,7 @@ function renderTerms() {
       </div>
     </section>
 
-    <section class="panel">
-      <div class="form-row">
-        <button class="btn ghost" data-action="toggle-new-terms">مصطلحات جديدة</button>
-        <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
-      </div>
+    ${(termState.newOpen || termState.addOpen) ? `<section class="panel">
       ${termState.newOpen ? `
       <div class="form-row" style="margin-top:14px">
         <div class="field">
@@ -562,7 +562,7 @@ function renderTerms() {
           <input id="add-term-en" type="text" dir="ltr" placeholder="Hypertension"></div>
         <button class="btn" data-action="add-term">إضافة المصطلح</button>
       </div>` : ""}
-    </section>
+    </section>` : ""}
 
     ${termState.mode === "flash" ? `
       ${flashTerm ? `
@@ -1122,7 +1122,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=18", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=19", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
