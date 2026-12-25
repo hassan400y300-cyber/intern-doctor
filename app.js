@@ -315,7 +315,7 @@ function renderAuth() {
             <label for="auth-password">الباسورد</label>
             <div class="password-wrap">
               <input id="auth-password" type="password" autocomplete="${authMode === "login" ? "current-password" : "new-password"}" dir="ltr" required>
-              <button type="button" id="toggle-password" class="toggle-password" aria-label="إظهار الباسورد" title="إظهار الباسورد"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>إظهار</span></button>
+              <button type="button" id="toggle-password" class="toggle-password" aria-label="إظهار الباسورد" title="إظهار الباسورد"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
           </div>
           <div id="auth-error" class="error"></div>
@@ -329,7 +329,6 @@ function renderAuth() {
     const button = $("#toggle-password");
     const show = input.type === "password";
     input.type = show ? "text" : "password";
-    button.querySelector("span").textContent = show ? "إخفاء" : "إظهار";
     button.classList.toggle("showing", show);
     button.setAttribute("aria-label", show ? "إخفاء الباسورد" : "إظهار الباسورد");
     button.title = show ? "إخفاء الباسورد" : "إظهار الباسورد";
@@ -1064,7 +1063,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=4", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=5", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

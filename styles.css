@@ -127,12 +127,12 @@ input[type="text"], input[type="password"], input[type="search"], textarea, sele
 }
 textarea { min-height: 110px; resize: vertical; line-height: 1.8; }
 .password-wrap { position: relative; }
-.password-wrap input { padding-left: 104px; }
+.password-wrap input { padding-left: 60px; }
 .toggle-password {
   position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
-  height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px;
-  background: var(--surface); color: var(--text); font-size: .95rem; font-weight: 700; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 6px;
+  width: 44px; height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
 }
 .toggle-password.showing { color: var(--amber); border-color: var(--amber); }
 input:focus, textarea:focus, select:focus { border-color: var(--amber); }
