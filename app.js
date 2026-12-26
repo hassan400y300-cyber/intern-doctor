@@ -633,11 +633,6 @@ function renderBook() {
     ${backButton()}
     <section class="panel">
       <h2>${escapeHtml(book.title)}</h2>
-      <div class="form-row">
-        <div class="field"><label for="section-title">قسم جديد</label>
-          <input id="section-title" type="text"></div>
-        <button class="btn" data-action="add-section" data-book="${book.id}">إضافة قسم</button>
-      </div>
     </section>
     <div class="section-head"><h2>أقسام الكتاب</h2></div>
     ${book.sections.length ? `<section class="grid cards">
@@ -1423,13 +1418,6 @@ document.addEventListener("click", async (event) => {
     userData.books = userData.books.filter((book) => book.id !== el.dataset.book);
     saveData(); render(); return;
   }
-  if (action === "add-section") {
-    const book = findBook(el.dataset.book);
-    const title = $("#section-title").value.trim();
-    if (!book || !title) { toast("اكتب اسم القسم."); return; }
-    book.sections.push({ id: uid(), title, summary: "", examPoints: "", questions: [], cases: [] });
-    saveData(); render(); return;
-  }
 
   if (action === "generate-summary") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
@@ -1672,7 +1660,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=69", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=70", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
