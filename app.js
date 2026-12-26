@@ -667,11 +667,11 @@ function renderSection() {
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
       <h2 style="margin-top:10px">${escapeHtml(section.title)}</h2>
-      <div class="form-row" style="flex-wrap:nowrap">
+      <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
+      <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
         <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
         <button class="btn ghost" style="flex:1" data-action="show-cases" data-book="${book.id}" data-section="${section.id}">عرض الحالات</button>
       </div>
-      <button class="btn block" style="margin-top:12px" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
     </section>
     ${cases.length ? `<section class="grid cards" style="margin-top:16px">${cases.map((item) => caseCard(item)).join("")}</section>` : ""}`;
 }
@@ -1546,7 +1546,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=42", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=43", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
