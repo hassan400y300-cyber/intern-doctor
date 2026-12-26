@@ -458,7 +458,6 @@ function renderHome() {
   const stats = [
     ["books", userData.books.length, "Books"],
     ["terms", userData.learnedTermIds.length, "Terms Learned"],
-    ["archive", allQuestions().length, "Saved Questions"],
     ["cases", allCases().length, "Clinical Cases"],
     ["archive", attempts.length, "Quizzes Completed"],
     ["accuracy", `${accuracy}%`, "Accuracy"]
@@ -734,7 +733,7 @@ function renderArchive() {
   return `
     ${backButton()}
     <section class="panel">
-      <h2>Saved Questions</h2>
+      <h2>Quizzes Completed</h2>
       ${tests.length ? Object.entries(byBook).map(([bookTitle, sections]) => `
         <div style="margin-top:16px">
           <h3>${escapeHtml(bookTitle)}</h3>
@@ -1746,7 +1745,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=96", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=97", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
