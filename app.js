@@ -166,7 +166,7 @@ async function initCloud(username, password, isRegister) {
     await pullFromCloud();
     await pushToCloud();
   } catch (error) {
-    console.warn("تعذرت مزامنة قاعدة البيانات:", error);
+    console.warn("Database sync failed:", error);
     syncState = navigator.onLine ? "local" : "offline";
     updateSyncChip();
   }
@@ -205,7 +205,7 @@ async function pushToCloud() {
     localStorage.removeItem(pendingKey(currentUser));
     syncState = "synced"; updateSyncChip();
   } catch (error) {
-    console.warn("تعذر رفع البيانات لقاعدة البيانات:", error);
+    console.warn("Database upload failed:", error);
     syncState = navigator.onLine ? "local" : "offline";
     updateSyncChip();
   }
@@ -247,7 +247,7 @@ function goBackPage() {
   window.scrollTo({ top: 0 });
 }
 window.addEventListener("popstate", () => {
-  // زر رجوع الموبايل/المتصفح يرجع صفحة صفحة.
+  // زر Back الموبايل/المتصفح يرجع صفحة صفحة.
   if (currentUser && view.name !== "home") goBackPage();
 });
 
@@ -289,7 +289,7 @@ function render() {
         <div class="brand">
           <div class="brand-mark"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANwAAAHQCAYAAADK7wROAABOCklEQVR42u2dd5zrZZX/3yfJzK1cOggoimABxY5iWbuyNuyu/hRXUVfFVdfeV2XVZcWy6qprW5fVtbdFRVAERRBEQYpiofd2ucxtc+/MJDm/P57zTJ58bzKTySTffJOc83rllZlMJvmW5/N8Tj+Cy1CJqkr6u4ho+rf0d5fiSckvwfBKFlwONhcXF5d0U/RLUHgVcgUwAVRMI1kJrAFmgGmgZo8ZEZnJqp/Oeg64sbS5REQXsr/svTsB+wOHAPcEDgL2A/YC1gGrDHhloA5UgW3AFLAeuBy4CPgt8GcR2Zgcgxhg6+lXOiAdcKMIOEmudz0uclVdDdwJeDTwAOAw4EAD1kTyMXX7X8kAJv6tnLmXW4BLgbOAE4FzRGSzHUs5+QwHnANu5ABXShitbiri3YAnA08BDjX2Ksd/MRWR5PeyPWub+6f2c/x7CsAZ4JfAl4ETRWRaVSvx80Sk7nfJATdSDGfq5CrgscArjNF2NqapJaqeZECkmd+x92b/RgZ46f2NqmQNOBP4MHCygb/kgHPAjYL6mLJNBXg88I/2PGHgqif3QHO612VgE/Bp4DgR2aSq5fQYRKTmd9IBN0yAK8WFq6p3B94PPN3ssmpB7nkZOAl4LXBlYte5TeeAGyqwRbaoAs8EPgIcYL/XKUaiQVRHJ4ELgaOBC4CSiFT9TjrghsVGi9dyBfBm4J0Jq9UTta1UgHteT0D3V+D5IvL7NIThd9YBV1TAlZJFvAr4kKlqtSG5zhVC3O4ZInKDnc+888WdKr0Vz6XszaYl5gx5v4FNk9eLvqnNEuJ/X7DAe2RhZzkHXCGlbrbP0cDraO+yL/IamCXEBY8xdVJ9bbhKWWS18nCC1y/G1oZ1870VeKKIXOT2nDNcUcAl8WG/rwKOBXah4fYfxkVaB/YGXqOqE7Y2fH044ApltwEcScggmU2u57BqDgo8Ddg3AaGLA64Qariq6iTwchrxt2FfoHVgH+BIzzjpj1T8EnTNBAD3Inj4aiOyecXzOtDtN2e4Ii3KWNj5BIKjZNQW5v3NNnVxwA1Yn2y4zSEUho7ihnIgIWPGxVXKAa9GqwiwjIy7tVDHRiXU4iEjZ7jCLEQlZJbsMqLneAWw3W+1A65IamWN0EckvZbDzgox3PF7EdmW7cHi4oAbkFapIiJzhL4ho6CCZavKb3C10gFXRLk+WZg1hjvgHev5poCTnN0ccEVkhP8z0KV9RoZV4oZxHnBZhvFcHHCDs9+sAY8Y2E5soZINk8T+KmVCLuiXRWTbiNikDrgRA18N+BRwM/k1A+oHW8dE5d8CP7TNZNgZ2wE3KpLaNyLyJ0K1wLCmd0UmmwU+ISKbWqjOLg64wYHN1EpNwPc54BM0+v/rEC3a2Gj2R8APkrZ5bsP10fh36R6AFbOBVgAfIFR9V4A5mjt1FaltQY1GN+eK2aJPEpE/eHNYZ7hhkDIhM+OtwGuAGwmZKBPJxlYvyAYXHSTxuKrA+yLY/FY64ApPcsYYiEhNRD5PqCL4mtlFsY9/dnLNoO95ZN8vAl83VdLVSFcpC69SRqdD1qtXAp5KaJt3Txpt84pyzcvAz4G/IwS758HmdXAOuGEG5N2BjxG6YlVpHl01CEapG+tuIDQM+r3fJVcpRwFooqoVEfkr8BJCV6+JBGT1Aapvc8Ab0m7LLg64oQVaopbV7PfbgFcT0qaiCloe0CFOAt8AvuXqo6uUo2rjVURkVlWPAL5Ho5o678VeAa4CniAil6lq2ZsFOcON1o4mUjewlYBTCQHmco4qZdoFugp82sA2Cl3GHHAuCwKvBpwAbCO/uQPRg1oGLgJOSEIALg640bTpEjmbkNlRyVGljGz23yJyq5sTDrhRZjbNgG+jqZZ5Lfq0ivtbLdRMl5yNaJecVUtVvSRnZisB5xC8pT7zzRlu7OQCYGsPr39ai5fahvXk9yt8pLADblzlD8Y2vbr+6Ty3enJv06rtu7qzxAE3rrIF+PMijJV9lDKPsj3iPYy/V5LX4+83Ad9hSMMAo5QN4zZcvvabWr3ZnKr+HnjiIvcgqok1Qgytbj/Xkp/rhNKgrYRwwzb7fT1wjQH7bOCvBsLaUhZ3NhMlzaRZCAiZAl3a/I8AulC2S0wOV1VN3zusAyMdcAPAnS2i7wCbDABzGSDNGdiq9vNsBkzbgWn7fdreE+2zavzMdmDpob2YBVcpdcrE6vgFAJx6cHcidLLeB5gBbgc2i8jtLc5h/hjidwwLAN01PBj1qJyHAyMB2HxlQl4L0irhJ+0RVeLdgTsAd7LnSWAlcEfgAYRBkKtsgxFCc6YTjZ1PBW4SkdlWDOeAc1kIBLEYtVWnr6bXMuyhqWrWbrG1YpZlHO9kYgtOGEBWGXh2s98ngV3tscpYag9gT2OtlfZYQ8gjXUHr5O1WNYVRbiZ4d78H/ExErkzOvWJqujjgxghI2QUf1Z+kj2Vqx+xgv6SMtNxYmc3pnrRFu8IAExmnYgDYhTDfbmf7eQ8DRXzfaiCqemvs72sNLBPJcyfmSQqmpbbgi5tUvD43AKcBXwV+LSKbs5vSIFjdATcAwMWbngHWfEX4Um6+/f9KW8wrksW0G7AfsLepYetsQUaArbHX9zTA7G6fk/YyEfvMEo1uY51IyszKjtXu0ubnfvgeZoGLga+bTXxN1p7MOloGDT4HXL6gTFlhImGNvRL2WGNq2RpTzfa1x2oDSFTxViTMtehX05h/kKpq9cxaqLdwaKSV6SWa08J0gffnIaXkXK4xe+9bwG9FZPtCWogDrtg216LGuIFprTHJalPT9jKHwP7GNrvZ67sawNYZaFL1byHQtFvkKdtIhnmyoFuIdSTz3uznLJaD2W/Qpd8fN4i4EcR+mtPAWYQmTqeIyI1LvZcOuN546pqcDanKkeyW9XY3w7xu64xRVgOHAvcx+2atsdFB5n0rJWrgZAd2jbZZuC6tJxNJh6x3HfATc7ScLSIb262Ndipwr8E5VoBLz7mdU0JVo9PgDjRc1TsB9wDuZz+vTFS8VjuwJupZFlCuVSxdUrux0uIa0wY4kfW2EWb5/YDQqex3IjKdue/ZDbgvTDi2N99UwN2Mme5m7HRvwkD5PRObKqvm1Whu7KoZ+8bB1Xuwxc7WczRa+u1Jcxe0hVTcUuIw2gz8BTgDOBM4H7g1BWA/W0/IGAFsF7Op7gs82Oyqw+y1rPOh1gJAWXsobewqLWyYYZ2mU7hbZ9fyDOBLBhIFngH8s22aizFdauOm4KsS2gVeQkiB+w1wqohc1y8niwwhcGI/kBjfmvecpWqiqu4K3As43ED1dBpu8kpmB/XRTMW138oEz+NLbG5duha+DTyHRlpbpw6X9PNLmQ3zOsJgls8DW3tdOziMuZRNPfqTvL0VqnqgsdYjgEcS4lTrkosZ1UGvCxsedgO4Ir1nqroSeCzwQDqvgJA2n1/LfNd+wEeAlSLywV6f0DACThKQrTO760nAowhew3UZVWKO9q5yl+LLHPCPwANV9RpbsweYWTBBb0qOUhNgzkyMA1ylDCBbZSB7OmFoxiHm3EgN7HbA8l4ewyk1dvQIzy1zDWfXQtqc9wwD+R9GGnALZber6v7AEaazH25MFlnMe3SMlwOl0/dk368t7Lb4vNWcJ98DPicity/mrWzFgEk6X9ZxUwGqUkCwzQegzSHyQOCFwJGmStBC73ZxaWX7QXPsLm2IezuhEv5PhNnmvwUuEJGN6USkpTpNknheDB2VE2IQKRLYEjarmE32SmO1dYkakZ5EyUHn0kJrS+NvJUJB623GYKcDlxO6mG0g8UQmpVPzcdZ2DJcmqS+wrlfa581GTaxoKuUk8HjgFfa8lkYVdFYNHkSyrMtwAA7blGMB66nAL4GNrZKae7BuJ4xFYzrfvmb2PMsY9G1xHcsAQJWWrBB3EFW9H/AW4JmEbHlXG126VScV+C7wARG5ZAH7KgJ0LSGh/ABCKdMuplVN2FqUDHsKoZpjJSGuu4f9/072WbG+EEKX7XsTGgBLZYAXJTZF3Qd4PfBSQoC6ziKNblxcFpASIW/yGBGZShIlosmSVsmvBd5tTHQnGh3PeiXbgB/SmCVRyhVw0RgVkZqqoqrPBN5PyLyPnak8VuayHKkT8mPvD5xua02yLGebfQTEBkIy+i406g/vYAwWQVxuwaLx57LZiRuAGwm5mreZGntW6m+QnAFXtguwP/Ae4MWEzPxqxrPTSid3celUeyqbKvfPwNdFZMbaE9Y7WKNpK4rolIsFw5KAC5oLe2O3tdnUTsyqsdJngKVfFtsOPBE4znagWbwZ7aAcQKPudCrb+joF+AxwWmw0lGpRvQ5st2rtkCt7qGqaIfA64L1mcMZdwRnMAddPqRCqwH8BfBb4KY10P8l7Aqz0EWhpF6t9geOB59NIv8r2x3DA9WZIo9u/zes7AmrSfj4d+HfgZLoIbPcC/f1UJVVV72OU/nAa7boZQbClPUNKtE4pGibwt6sFHLYNrJSs8ylChkma0J77DtAzJkt1WPMCPQH4FKE9wRzDkRmSbaAjLdQvWcD2nCMM69hOo315zeyJ2wg5e1vsedret5ngOk7bnNeThZF22ZJF7meJ5tZ3ZUIsKTZqjY1cVxCKN9fY/8XAbXQQxH6WK5cI0HYV79mWeq2m/XQC7myGUavPJLPpXQJ82x6XJDMecs/BXTbDtej5VxKRqqo+HfhPgnu1xvAUebbaFNJM8lkDyCxwGaFS+BZj7+322p/stblkkTQN5Mjbdkg2xHKyGNO4UzqVZ2cD456ErmN702jNJ8nr+xKCvpOZBwmYYipeWslRaqEVtCMBXURt1sxnxkr8KUL/ku8DJ4nIVEYDG8halD7d1BcDHyfENarJBRkWJ0kpWQh1QorQhYSh9Ofajrke2JKtQu5S/U4XyqKTabIb3kLt3/rVi9HSmVbQaAm4C6Ftxf40+mne1X7f2Vi1vABrtSurSodKCjtm+UfZRkhG/i2hvOYU4MokDtfUPGpQLfOkRxe/BExYvOOV5iBZkxisMgS2TMpiW4ErzaN1LqHXxfUiMtcOMJnWe7RhSR3kpBcDSTXbXr3VMaWtK7o9bqtdXEdozHSAMeP+hFSnfUxdXWFrZbVtOhO0r86etUdUy28ndF7+g2ka5wO3ZM5BEnWzNvSNYDOR+6OAT9vFK6r6qBmbId6U7YQpLSeaJ+tcEdnSh0Uf1XhN8kjT4YoTLXbycgt7J74/Np/dmUb7vp3sEftoriBkQXxJRLYO/AaEUNHKBAh7GhuusfNYa8ecst5mO4drbDOcNQBtZYikF4CL2SPPJzReWZvYLqWCnKO2cIbERbweOAn4JnBOnEeWZaseTqOJAF8DfJCQLDuZLLLVNCbSQGNyTXbyaZnmscITieo+0cI2+itwmIhsGiDQ5jfnXn7mMM2H64XTpKaqzwE+RyPLv0jZI5phsmgrXUwYAPFd4E/xpiW2U1MnsF7eULtmK4GjbEfv5PhpoZ63c9tn/1YxJ8JAk8LT5OF0A8pe4wU2zabzF5H5jXBYJqFWlrGzRGZ7qNlsO5FE8AvoBCnZ8Z1tm8MPo+dKVStxpO0i3rFebgAz5oxZR6NVX/Y9sshrWSeDZBwNqcxSgCqMFhvXfPv5diOJs9em1Vy8kWW4TMb/wQTX/11oTK0sAtjSxVmxBXim2Zc/ytpmC0wj7Ufb67iIqoSRw7IAiy32mi5w3rTw4g2898siI4jbjiRe7LNGmeEi2PayBXwf263LBXGU1BIbR8xz9XHgeyIyraqlAY8t0oRxpnL83lk87WsoAVdX1bXAJ4HH0Iiz1Qtiu0UHw012jF8SkVuj6pjHbO3FdmVTf+rmectzI3LADSPDAccCz6O5t36eaVvt4nkVs9O+ChwvIn9M1OC46IoygL1OiCXlJdvxSvriAy47zJ1QNPrqzM0bdJV2dPNfYpvBt+PcARGpZ93QAw9+Noz+mRy/dtuw2DmjLJ2qgGVThR5AKB6dHBDA0qyBmA4UCw0/DzxFRL6ZslqnKVIDktmcGc5lSFTKmqrubs6HvWnuPZJ30WTq+q4QSunfJCLfyjDyMLiJ8wBcvF5zvtyHgOESdeythIk0VZozNwa5WfwEeJyIfMu8j0125CDKLzraNRqs6ww37gyXYYhYgv4Es9uqmV0zb1aLWROzhDq7Y0Vkc5vaJi042KDRjKafkqrdLgVVKeedIKq6J6GV3WoGU16TFhdOEIo43wR8DahmWW3IZHpE7UWXJaiUKbvVCY1/DqdRiTyIY4xhhyuBF4vICTRqx+rD5H2zY42b1sYcNYZqC4Z1KQDDCY3pNfcm9PmP2RuDulkThCrql4jIuVbOEtO2htkZsJ7+x8ZSJxMeGigewwlQtkX9JoJXMm+7LU3mrRCKC19sYEt7YQzd6OBMef8UDY9vP1Xywtq0znANm+nhhMEa9QHcrLLt/BOEYPb/E5ELFxuQN4SywRh6IqdNzKWADBeB+GpCrdYgdsYqIbj+F+AoA9uozBxI2WxTDiplU1qbS8EAZ46Sw4CnDYDdJAH8DcArReT8pEp6FAz+9HpGR1Qe5+WAKyLgjEn+H6EFQD3HBajJopgFXisiv4zMZt7IoV80GadFHhuaOuAKCLjEXbw/8OwBGNopgx0PfN8C2qNs7Fdp3XDWbbgxsuGeThiM2G/vWSuZAH5ESJCeb+45wqCr5rCpiQOugICzuNsK4Eh2bLrZ7wUR43zXA29PmquOuis7nbPQryweScDtMmjAZTIP7g48MLMQ8lh0EXTvFpG/WAuE+qjuygljxzYL/VQp627DFVelfDShi5TmyHAlQgjgZ8DXR1yFzMocITcUFh4QslxRVymLIRVocpj8Dc0ztfIC3DTwIRGZGbPrP0sY+tFPbSImd3umSVEYzhhlLWEMcJ18Y14lc5ScE4EfG7KOOtNZmGNDDl/lDFcgwEVg3RvYL+81Z2rVCdZNa75Ke4zUyo05gA28ALVwNtz9Ca3K8wJafL4QOGOEUreWKusTYPTr/Ot4PVzhAHeHHL837ff/835MqRkiqffZXo49MJ3hCiAVaye3whiun8Z7q4UwDfwysWnGkeG0z4Bzhisgw60A7jaA794AnDPGYIPmscT9BLQHvgsEuElCsnLeuZMbfSE02bPap89XvE1e4Wy4iZwXGIQhgdNjfg/6zXAQ4qpuwxUMcOUB2C1XjFgFdzeyqc9gc4YrIODWkt98gLTgcgrGvpPU7cZA/Uo2iOEGt+EKBrjJHFVKyUGNGhaJfU3cSzlmKmVeLLNDgDc7QnZMAdevexA1FwdcgQA3zWAKTtf6LWBDDuqeM1zBALeVfKqPs7v4ndKE5TG9B9M5qZSevFwgwNUTw73fkt74u5Pkb45p8LtO/0MDVQdcsQBXIz+3cQrqPckv/ldkwM3Q31zKvLQXlyUwXF79EdO2eGuAneb/MJ5qZerQ6Nf5O8MVDHBzNMpE8mK4GrAroa3DOOdS5hEj834mBQPcNHBBjoCLruoKcPCY3wPJAXAe9C4S4IxdrsjRZknV1wep6uQY34MqjarvfrH8nLNcQQCX2E0b+mxH0OLz4xyDfTOMO04SW+X1G9TuNCmQSokx3Gyi7uWVV7kz8LA+7/DF1SdDL5fNOdhw7jQpCODEWO5CY7k8PYVxdvdTh3xW93Kl3y0m3IYrIMNNAdfQcGrkpd7VgccQhoiMq/RbpfTSnAIBTq0t3TZjubxFCQ2Mjhjj0IAz3LgAzoZ4RDXy99G0yBlwAC+0ZkaxEWwpmec96rK9T9c17WfiXsoiAC7T4fhsM+AlR+DFauQHAY9NmXeM7sP2PlxvyTCceymLwnDJ75cR5mrn2Y++ZHbcCuAYi8nllWZWFJnu87Wec8AViOGiSmkNWc8ZgA1XNpXn8cCjbbxwfYwWyQz9ddt7LmVBGQ7g1/S3Armd+qPGcm9S1VVjdh+29YnV54cxjrFDqliAa/HarwidpPJ0WGiiWj6exozx8pjch2kaKW/9UildigY4Uy1vBU4foONCgbep6n5jpFJupr8tLry9QkEZTmwo4mk5q5RRYiuAewNvjnbHGNTJbekz4DwOVyTARf3eHBUAPwVuZnCewirwKuA58ThHPC43Te/iZJJR08FjcMW14YxNrjZbLu8FntbKTQAfVNW7Jt2ZR07FtOu9pYegULfhhghwplZWge+RX2OhVsdVBw4CPqqqq+31kXOimHYxQ/BU9sp1n25cDriiA86eTzOmG2TWRxV4BnC8ga0+ovZc3ViuXxqFA67AgFNVLYnIzcD/JTtlnoFTTXbpOeAY4I3Rxoz23AjZdLUeM5xmnucS9dWlYIBLbYv/tZ23zOCqscUW5HtV9Z9MBZufT5A2kh3iBVVNrnO/AO1SVIZLdsaLCTG5MvlN12l1PDVCFspxqnqs/VxndFoy1AjJBv0Sj8MVneHMeTILfMFu2KASitMslDLwHmPe/cy5U844IIYVcNv7DThP7yow4ESkbjbSqcBvCC3ttADHWDNHyrdV9SEiUlXVMqFVRGkY1UoDwnSfAe1SRMBldkGxSvDPmp1RBBWubsdyOPA9VT0aKJtDZZidAjN9sn/nnSYuBWW4pAo8stz/AWcUzGaqElozfAb4iqoeLCI1O/bSsLBdcoz9ZLjtme9yKaANF9lORWQa+LDduEHfNKHhPq/ZOTwP+Jmqvk1Vd01S1IZJ+mXD+XzvIbHhIsuJsdzpwBfNSZFXNfhiqlIaq9sHOM6A91JgdTJZtayqlTR+V5QwQqLCb+sD0Jrme7vTZEgYzlhuFjiWUBE+wWAriKXF7zVbWA+0jeEUVT1KVfewXMx68l5t8zmDVCn71bnLGW5YAJcsypKqlkVkPfBG4CZgsgBMlz0XMdVsjtDN+UsGvDcB+1jrhloSPNcCBcw39Olza31yyLj0CXCx5wiqOiEiZwNvob9DBJe6g6cSs2LiInsA8BHgTFX9iKo+XlVXG/g0Ad+gVcpN9D5ZXJzhhgxwtihno1pmvSP/F/ig3dBB23SSsVli1+iYHVO1x52BNwE/AE5W1ber6oNVdW3WyRJZL7X1sr8voh52o1JuoDHboVfXZb6nSbfH59JbqXTBJjGl6qPAnYBX2M5cpNIZbaNaCSEt7G/ssQW4QFXPJQT4LwY2mFeWqHJm7L7UobSoIyK7yLPvT37fbEy0osfXou4MN/yAE9uN30gYGfwCW9A1ip3fmGbPl2xxPxh4BPAaU+vOU9WzgFuAMwmV71us9YS2A85SXssAsmQMO9snLSEdaewyTICznX0edCKyVVWPIczqPpIdPZdFbOiqCWOlKlcF2B34W3sA3E5oqnSVql4MXGVAvN5UwCmzFas0hh5q9tGhO34m2cz64TjxsEABZNk312J0uxAyPv6O5p6Ww5zRn9pA6TnMJuCaM1bcSMgUmSZ4SaPdWM88x0ct0RZ+IiInq+pdgPMIc897lftYsmN6lIicn2lr35EK3EqF7lSddlm+StmG+GSDqr7MFtMLabTWHmYjPWWpWgLAaAdGEO6aAedSZSNwMv3LVa0nmsfEYuplkixQSgp+00QDdaANFnCoasV20mNMDXtVwnDDDjxpoY62mhIrbVRCbfFZ8blMI8OkX3O4FZhT1ZXAJ1V1gjAHcAuw1Zw1NwO3EeKr2+xY5lR1Jgmd7OCM6oQxXXoPuFinVrIb+Aa7eW9ncCU9/QCctvk9lXILO7aUeS0Fa/r+Kv0bWxX7Uh4OHNri/s3ae2ZMRb4NWA/coqpXEwa8XG7AvF1EprIqZZxg6wDsM+DsAqdxnrKIvE9V/wL8O7BXcsNjMekw3RRd5PesCsoijqMscKuJ0+QWYL8ebBCasT0je05lvjMew6Q91pjj6IAWoNxm/3ejqv7a2PCXhCGeW0RkawtbMJtGN/aArPTyw6IX0/T/r6vqtcAngfsntoPvgM1STZ439GmDqInInKpubvPeTu7JCmAVsDNwT3vtDWaDXq6qPwMuIswYvNUSJTRhv+xm4IDroZEulnt5pqoeSchKeX5GhRr3rIcsw83Ru1nfqdpaT75j8zIBnE0CnzAN5g7Aw21TvRn4raqeTqihvNSKmF36BDhpaBVaIcSsXm4737tNZfJe982LGBGpqeqtfVKH4/OWZdzPrIocwRy9uNFc2Bd4lj02Aueo6mnA94HLMnbf2Dldeu6GjsMU7TGvLonIfwJPBn5McxewIlUc5G0bxq7LUaZ7DLRSAohuAbcQAGOFhiRrKX5flZCFdATwb8C5wHdU9fmqupuZHWl1ftke4oDrwfdYo5+Lgeea7n+tqSQy5rp9rYU912uNI37u1pwdTTGPswqsNdb7H8LQz39R1fsk027nQyqjDLo8AJeNx82IyCcIqWBfsR2+wviy3NwCDo9eyFxidw0iiTltiTFra+4ewDuB01X1f1T1UQTvdnXUQVfK8aLPu4dVtSIiFwNHE6ad/pzmkppxcZqkWSD9AsS2AmxmQnNIKOae7gYcBZwEfEtVjwAmMsF2B1yXNp3GimugZgZzVUROAZ4OvBK4wI6pRPM8A2E0h8Jnbbhajz87fn6tD5+/VMBJG1U3dtV+JqE73DdU9W8Sx0ol6UcjDrjuQKhpzp6pmf8FPIGQHnah2XeTyUIpjSDoNAOC7T2+t0KjCqFfKmuvrsOsmRbPAH6kqp9T1UNsU65mHDMOuGVe7Lp5rW4zb+bjjfF+Z38vWv+UfgHuJnqfezrTZ5W1Vw4WSY53NfAPwE9V9VhV3d00Ixl2livSjqHmFi4R8vU+b4z3SkI19oypHpURBtxt9M5TWU8WcJEZLg1h1DN23t6EWRI/VdWnGNupA2756mW08WrxZ/vblIh8GXgqwav5OcKQyIo9yi0WkmQeRXaakAHYehopcMs9fmkBuM0Ur3ojTQbP3rcIvAcQYnj/oar7Zuy7chrLc8Atn/bKwKyInC4iryL0IjmGMKF1YwK+UsZZUB8CFTTLcOtp1MX1SoVOWzdcZgAcFlsoOsuqZla8xuy7J7VhyboDrjeqkajqhOVnXisinwWeYrbee83JMp1hPRkSwKV21UaaO3f14vi3JSz6Z7tO2sPPz2uNxmr5+wNfU9W3AyvMthua2e+FB1zS/bkanSsGvO0icp6IHGus91RCCtHvCN6+CsHTGdlPhgBwcxkVsxf3p5oAa4pQkVAfApWbjMZSTq7XWkIX8K+o6t3MthsKD/ZQOCAyhnK26rgkIlsItVm/VNU1hCLLhwKPBe5FSKhdkfn/WsZ2yN5kyWkx1VsAcDkMlD32rZn5BX8FDqKR9ZH+TxF70LSy8eI1eyZwD1V9rYicFtcDi3RXc4ZbtpnXaM4qIltF5BwR+Tghi+VBdmPeRmgCe2PG9pugOQkXmotk+8kEdXaMvS23+3JWHa0mi68K/Mh+nWA4M3vSZr814BBzqLwoOuCKCrahYbglsN98yYc5W+ZEZAPwE+An1s9jZ+AuZv/tC9wPuLctwLUtNqO0o7P2YfFoGydKr1g2m13yNUJF96F23newc9ec2b1X165GaOT0WVXdTUQ+mXYWc8DlQ3nzaoepGBEsVRtIst5sPVR1lS26AwhJtfc0lWtfwgis1YRK535cq4mMzVajkdFfors+lZph5VpyTRCRjcBbranQ3oQ+J0cSmuHunzDvMNhE8TxnCe0hPqyq64B/tfrCwtXbjRzgWlxgXeT924Ar7RHtgBU0enwcABxI6L25zkB4J1usu9BcYpS1zWLbhNvtMUWIhcW25tuA9cnCmLH3ZdXDblTKltcm813Xicg3VfVbhNkLRxDKpw6zc03LZrTA7BfVy0mC17qqqh+156a43qABOJIM1wUbNi1Ka2s+Y8C4iVCtnv7PpNk/E7RuEpTW+M2aalvr4Biqxr4sY4FnU6VqKdgy4Ksn3bauAj6nqicQZuy9DHgasIeBrsaOHauLJjFE8C92b46juYGVM1wBbcCSiNQTW3CHJqg2nBK6mFqaAXhTJyv7vtsz6tJyF0o1o1K21AAS796siJwFnKWqhwIvBp5jdm9UN4uc1xo3hncTuol9vEj2XAmXlgzRzvBeys3LjrbKMkyaxpb8bX0bh8pS7Zp2TpMsm8fzrTcOM6RKicjFIvIW4DEEL+8faY5p9jJA3yubrp4w3ftV9Sg7t0LEYh1wCzBeXJCZfE9dyme1+7wFvnfrMuy3VlJvdSytvjtzrvNtzkXkKhH5MPA44J8IjWFjVo90ai/ntFnGQuYqIfb6KVV9wkIqvQNuvKXXo6WW7W1MGO9ma4/xOGO8v9jirtDIaJFlOn16BbyY7rUz8HFVvauZCiUHnEsq2/vBcEtVh7MLOGG8CeCWhPHeTZhVsLIFyw2a8eLo6UOAj6rq2mVeBwfcCMp0jxmivpxF1kIVTRv9Xi8iHzTgfYJGDqssZj/mxHKRcWcJscZX2sYxsEJWB1zxpEpvC0Z7uuitZrEabSKz8S4ntD58OiF1rERzrWK/Bk124jwq00h8fo+qPsxAVxmEeumAK55s7gFIUqDOtXDM9JZKgppZEpFfAM8DXmr2XZyjJwNku7Q+cmfgWMtGGcQm4IAroNyeOCB6AZCZHthwnbBybG0/KyInEMqlvphhnEGli6VVBo8FXmgMXXfAudxOo0pblrnAIMx76/dibmptaInjVxIGc76KkNJWLoAzJQLsjaq63yDSvBxwxZONLL9EJ11gsz10wLSy6epAPdp1md40NRH5ImGYy/XmUBl0YnSNkJz+D8b6k3n2vHTAFdOG61UhaJ3GiKq+7ebtmMIybVaIyIlm191Ko/4QBpciNge8XFUPIplHnwfoHHDFkzkaU26kB4Cbi6AYUKZ8zVrb/5zgydxOc0ftvB0X0VmyL/Biuya5TWd1wBVPaga45SYuR8/g5oRtcl3cBvLUofJN4COEMppBOlAiuz5fVfdJ09gccOMJuF7NiauTeCkHVQuWxO7qhGm43zHQDaKzmiTX5i6Eyn/6aec64Iot9R4Cbr6CvECVz7PAu4DLGVznsPidFeC5cThkHuB3wBWT4Tb1aEFVU5WyIOdXFpFLCUWitQEBLg2GP4zQViMXccAVTMzm2ZIsjOWCdz7TpCCgixknXwdOZnBNXOO12J0ww8JVyjGWzctcANk2D0XaUGJflVngA4RAf9qBK2+WA3i4qk7m0UzWAVdM6WV2SFOV+aBPLLKsVRucC/yXsdygmtAqoWnwalcpneGWK0Vsd5dl3k8CVw1QtVRCP9KDHXBjJomNtZw2C9natVpxT1dFRK4BTqC5ji5PqRPaHT7GATe+snEZtpewYzNYitKNODPzPZ7jlwlV44NSKQF2c8CNmSQLcIrlTUKNoCv8jLw4gozgtUw7a+XV/zJi4KA8Bjo64Iopt9N9jCrbCLbQwy0SVfp/7LwHVcZzP5pnSzjgxki2LMP2Sp0S2XFYhcSbHe+fCENX8mS3FNQ7EVrbO+DGULYtEyjpJJxSZJGCTpRRGpn63yNUE5RyZrgI8J1aMK8Dbgxk2my45QzziN2qagU/13TCzenADTSqx0t5AZ5Qp7cmBVo/VHAH3GgyXJRNLM/5kpMJFxrNEpxFJ7PjpNM8tLwyjeC39PvLXIol2+lNB+ZedADrN72lreDrwPns6PjJS6Vc0W9V1gFXTIljq5Yb+I6q6SArvjsBXT3JY7yAEPgv5wy2+dzKfl4nB1wxZYbGFJ2RZrgWcoWplnnPoVOssqKfTYUccMUzaMRu/K3LXDwAW/PIgO+xxIr3vMCWtmXfmpfB6FIoDUvqhFHFvWC4YZMSjTHOeavxsdK+b+q3A66A9kyiVnZrwEtiw1HQ+Fs7WWuPvFroaZbh3IYbT6lmwNPpAkzfM99ur+igS47vEEL2fp6zuYUQQum7RuCAK65s75E91FcVqYfMrgngJmgeN9VvhhPgIgfcGEqLmrh0F+5k8aXFndV+q0g9PvcK8MAlnm+vVMrL8hhLXPElXtid/ha6z7TYoVKgwCArJ8e6K/BI8u3JEq/VxjzO1xmuuAx3A93nU2btwEKfcrLRPBq4A/nGDstm657qgBtvuYmQ3iVdLOD4P3PDQOoJEz+RRkdmyM9hMgVc6oAbb5VyPUmb8i5UpKFQKePx2iSbp5B/lboA5wCbfbbAeKuUcULncvIpC1vhnZxn3TaZZ5s6mecmEa/PmdYn0wE3hmCLN312GYsoVnpvHYLzRVX3BF40ANuxRIi/nWnlQa5SjqE6qYk62G2WSYnmYYyFAlmiNpcss+bvCPG3vNXJMvA74GJy6lLtgCuoTUNjtpt08f9CMsijwFJX1X2AV9NcqZ7ndT7R1Mk6rlKOp2Zpz9OEjsTd/n+VnGJLXbBcmUZrhdcTptfMkW/uJMCNwElt/uaAGyO1EhGZIzRH7VZqhLZzRWRwFZG6qj4WeFXOzBbV9QpwkohcmlFzHXDj5jhJDPgbl6EqzRUUcBFsewEfInTKqufEMDFGWTEN4oTkus93N3PAja9ML2NRFbWdgqrqCuA44CE0hwH6zXLxupSAU4DfGNDS9vB9Fc+lLLYsp2JglgIEvs1ei2py3Rb4O4G/NzszbYenOYFuBvi8iMza8dV95LA7TqJauBx2LEIupTSwpxXg7cBbaS6/ybNLV8XY7WfRnsuzmsIZrsCOE7PB6l2oiGLsqAU5n7qqrgLebWCLYYtyC1W43wSzFfgPEampainvni8OuII6Tgx015j6s2IJ4JFEHa0V4Dyqqrob8Cng/yWsXbLjK+e4MZQIU3pOM9U29w3JVcoCElzy87UGuG52/l51b14MVKUkRUuilzVuGqp6OPAjA1tabiQJw/Wz2DSmuZVsA/uoFZoOpOWEA67YMmW22FKSkeN7biOf8pysKlgxNW2Nqr7BwPZQGoHtQfVWqQMfEJE/G7sNxKHkKmWxpUZIrt2nC6fC5pzsE6ExPliBOVX9G7PXHmeb+lyLDSFPjWEC+D7w1VSVHETrCQdcAU24qJ7ZzxvpLk6UV9A79tGMNW2vAV5GCGjPGOBKiT0pA1jjVwLvFJFt6ZRT2yTcaTLWBlyy66rqNHBzyiQdLFjpJeCSkqHUda9JClrNEpBfBBwD3MXAVbX1Fd3/eZkv9cQmLJkt+3ZTJSWPRkEOuOEFX1VVr2rjUOnEadJLJ878zDYRqRoY9wdeDBwF3N3eN5fZIHK/bDTKfFYCHwO+m6TLqQPOpSWzGItclyyUpbiye1UpoBnWXamqjwSeDjwH2DcBWtbbOIiBHHFzqADfAP61SPfVAVd8uYqGW1uXsPCme/HlEWyqejfgycCzgMOAVaY6zi0AsLztNbFjWgGcAfyjiGy1DJeBs5sDbjhsubOBvwAH04gplWm4tUtt1MmpDFMumgmfYbIJ4I6EPpFHAI8F9k7spOqAQNXKZkuvwwTwB+AfROQ2VS1HFbgQ99WX9lCol4eZrXQEoe9+ZJIpY8BLTYWcIfRYvITQiWoqC6iF5ler6mpgf/uehwKPAfawxVzUHpdpPuYEcDXwXBH5rTFbvUgjuxxwxQdbKXG770yYLDNBqAaYJsyAm1vIDoyexuzCU9U1BrAHAPc1gB1I6IAcF3OthY1UpHUT1cgItpeIyC+NoWvRBs2zyNQBN+SAY5FAbTtAZd6zAtjLnByHA/c2NfVgA1jaSyVV1yTDIkVbM5HZrgReJCK/VtVJO3aNYQAH3HiCR7LqXQv7qm3Mq8PvWEfoXjwJ3ItQ5LmzAezB5lBYk1mweXfL6oUKGa9TxVTol4vI2UUBlgOuYIDLAKtktsaiqo8x1aQBZw/gAFMLdyEEnR9ozo2VwDp7Thdr+hjKy5ix2c4wsF1qzDbngHNpAtwigFptdtqepurtbYDaxx57mGq4iz3W0NyPvx2wdITud93O+ZvAm0XkupiyNehMEgdcMYG3wthnDXBXs6n2MADdAzjImEnseWKBhZe1tdJ7m74+kPqvPkiZ4I39FHAsIQRSThwkdQfckLNS6k7P2mA0J+/uoA5apfPKBFh7EjyCDwJWEwLIqzJfW6M5/7Deg/s8bDZalq1j1v+NwFtE5H/t+lYSB0nhz9EBt3SVcIdRSpmA8VoD1/2B+wH3sd/3MFWRDhwWOsb3J+sUSVvb/cLA9rvovR2W6a4OuO4YrpRVW0w9vCPwMHs8kOBqX0PzJNKsPcUIqXn9WJPxmk0SWrZ/Gvg3EZlKUrXqRVchHXC9AeFqgpv9CODhBHf7LpnFUm9hU5GoinW//guuydgv8hzg/cBPkzZ78+8rupPEAddaTSRjp80HeRP7bI3ZXU8A/pZQjrJTGwZzWZ5KOQHcCnwS+IyIbOgkuO+AGzLAZR0fFtc5mFCGcgRhpNKaBGQ1v4Y9A1mJ4G3cBnwH+IiIXDSq9D3OgCu1YLOdgScBzyP05Vhnb6+2MOZdlg6uJi3CHCJ14JfA8aY+1jqJWzrghtQpYj/fFXgm8FJCPKySYbLsYvFruDzAVQhJ2L8xp8gPRWQ6beswSmAby8WSjpZNGO1Q4GhCceX+7Oiudzbrbm1lNYE0/7EK/Br4T+DHIrLJgFYGaqMGtLEBXIvAdZq3eA/glYQGOHuyYzmKy/LWVj35uWzPGwnxtK8APxGR6cxGqKMKtrFhuBaOkb2A1wEvJ+QqzjF6KVCDZrZSssFB6M3yXUKfkfNEZC6Np40D2MaG4Wjk2k0Qmt+8Bzg0sc9KybOrj8tbTyWaW/WdC5wI/J+IXJ/cl3LKghZjEwfccNpo6Y2MrHaIAe3ZBryq42PRNZENzqfsVU/AlU5dvQn4PfBzUx3/IiIzfllHG3Almoc4vAT4Z3OIVJ3FFr+M7JhAXEoYLMoMoW/KX4HTgYsIrv3b0wyQUXTvdyuVEQObJE6RuqruB3yQMLlFaO6dOEwZ9HlLOWN/QRh/tdUY7Dyzyc4xNrtNRLYtZDe7jBDgkrhNjN3UVfVRwL8TMvZrNGJpDrRmxmo1Kmo7YYjItYSOYBcClxFaGVxDaFykLTSL9PMX7RLmKuVwgq2cMdirwCsIHXd3HSFbrZ5hnE4C76XMJpN97+0GrhngAuB8gtv+GnN2bAS2DXv+ogOu98xWsj78K4F3AG8j9PyYZfhn4GXrw6IjI3peSzR7BrNMNWuq9GZjq0uBDcANphLeYO/Z1CrzvlXhrcNmvAEXuxCvBD4EvNb+XBuFc0zOodyCpWaNnaaBW8y+ugm43h5X2+s3J2y1fZHrabgKbnoHmQOu1QJZSUh6PYaGF7LM8NWcSRu22mqA2ULotPw7A9YUoR/jpYQs+1lgZrH+lWT6nWRbSBSpcaoDrhg2W7rTTwAfJgwChOKVzGRZqd7Ctop26BYDzY3Ar4yZps2e+mO0t0Rk1pfucMoweinnWctKON5hamSV/g5n71ayMcHJ5G/TpvpdRBhA8Stjq9tFZLMvT2e4wtht5iQ5ipBtHkcn1QvqJIlpTDWCq/18QhbGBcZcG7MOi1aFsYxoyYoDrtiAqxjYHkFIht2LRkC7SCqkJKribcCpwA+BnwEbkimirVo80AtwuR3mgOuVk2RX4CeE5j3VAgAsqo5ppyk1BvsKIXH3ii7P+YmEPirTtrHM2TlHd3/NHCbRqbI5cbLc5nmMbsMtF2wlQhLygwku8XJBNq50UOJvgM8a0KaWyTgHA2/uwK6N2TTRS/tXwhBFB5wDrjuwmdr1RELRaL0gYIvHESdvfhz4pohsTY49bYu3VMDdZkyWDoXXFrZqKTmOMo0+LC4OuKUziAVidwbeZU6SImSRCCGjZRPwJUKnqRtUVdLOwKraLdggpF9BI6uEFp/ljWUdcL1htowK9hLCKNy44+eZiBxV2qiyVYxJzrVN4OeAJHHCeYeHPXd7nFvsOycX+Iwd2q+7FFMKn2cY1UlV3R/4J5ozMfJcYKkqF5OkPwE8VUROpTHhpi4i9R56BzfRiDG6OMP1/xit/8VLCAMH05q2vAEX2WQaeCvwXxaiiKzWj7zDKbzhrAMuR6mp6oHmKKkNWH2aIJSu/KOI/DBhYO0jC222TcbFAZebs+QFhGHwg4i5xVqwSULi8N+LyBlxLpnVimkfN4FZc5zsuUQ2LrtN5zZcFyac7gG8YICsVreN6SrgRQa2PL2Bs4TQQFcbli9xB9xS6E0Jk2ruweAySiYJNWVHi8hZacPSnL6/Spgks1SgOdgccEumtwqhAdCg1KMSwUHyehE5PVv9nMcxWc7lJl+qbsP1C2TpHLD7EQYeDsItHjNEjheRb5knclATN6ddnXSG6+tiN+A9mfxTlGKZTJmQ3f/hTEeqQchWX6oOuH4eUx3YmTDNZhDfXyL0A3mX9QBJWxIMQrYtVVFwhnPAdSoxS+OewEE03PJ5qpJ14DgRudiYtr7M9KzlytQSj98B54BbsjyVMN43b8BVCO26vxJzOTM5kYOQW7oAkYPOAdfB9hyy61cBj8yZ1aKTZJrgKNlaoOtzE6GuTZYANA96O+A6lv2A+w6A3UrAycCpyRSeogButsPj8XbuDrgly0MHpE5uAz6XNPQpSovvrUs4FgeaA24JhkdwUjyEfKu5Y7evc4GzTLWtF6infpXmmeOdAs7B54BbVFaZOpkbxml4Jn8gIlsLEHfLymyiLnaiUrIEgLqMOeDWAQfSKPjst0RnyVbgpwVlhlmWXhM3bG3eHXADkkOAXWhkfOTBcCVCc9YrTJ0sDOCMbWcJbc+Xel7OcA64ReUgwnCOvK/B+QtNlhmUmB25jTBWaql2qYsDblHZM1GF+q0SScIEfy3iDbLg+xyh0nypgHOGc8AtvLgItW952lFCKH85o6D3KG46Ny/x/c5wDrhFZRXBYZIHu6X2W5xpXWSpLuGcMBvYGc4Bt6CsAHYfkNFf1Fng3fZLqTvLOeA6WVzlHBkuXZy1gt+rpXbuqvnydsB1quLlacPpAADejWzpAnCuUjrgOj6mvBrhxDluhQRcEhO8haW1mnB10gG3pJ05z915JXDHgt+rG2mkeHXK3J5p4oBbdJHMJcyjOQF8LfCIIt6gpFPYDXReExdtPlcpHXALynbbyYV8eyuWCCllRVYpb6cxV0E70AJmcMeJA26RxTVLyGmMNkhegKsDj7Yuz0WVGs2DTBbbkObcjnPALaY2AVyeHJvmBDYFDgAebcdTio8CXZt6xoZbjOG2O+AccJ3In+m8nUCvrkGdMBnndaq6jkarvIHbQIlKWTcQLYURXRxwi8rFwHUDOLYZguPkZRQz8bduxxjZrZ1KGV+bKVKZkUsBAWfq0ybgTwNY8GVb1K839TKyXlGkCmzs5DImKqWLA6692mQ9IGeB35BvDCntdLU/cBwhkbqmqpLYdOW8r01iw83RmKLTybWZ9eXtgOtUfk7oDzmI46sBzwReZ9270tq8galoVoi6fokqsosDriP5M3DpAG0lBd6jqs9POncVoWXB7Q44B1yvVaiSiGwATrfjG8SYKgilQv+hqk8bZLs860Qdj2mzA84B13PM2fMPCL08hPxaLqTfoYTavC+r6jMNdKKq5dSmazGksZ+ybQnXoerL2wHXMcsRHCcX0oiHxd6ReUoV2BX4L1U9JjmGGKfLpcNX8h1blrBhOOAccB0zjFoHrW9kWG9QjLsO+BjwWWO93AZmRC+p/Tq9hO/0sIADrnPQ2SL7AXAlIR42qHKT2KqgDLwCOBF4DFATkbqplXmplluXwFweFnDAdaQ+1ZPH1cZynWTH99umi2raQ4BvAx9T1QNFpGbhg2jbSfLcKxDG895I50WorlI64DpWodIF9UXg+tRuGrDMEurnXg/8VFXfq6r7i0jVHCvRsyo92oA0seGmOgSS4l5KB1yXC+4K4KvJYh90LCxmm8wBdwXeB/xMVd+nqgcljFfpw3dvXgLDuUrpgFvajp6UyHwG+Ist4kEfc1qLNmuPA4D3Aqer6mdU9VFApVcezITxN9FZFUCVpXf5chl3hosBZxG5FvgIzTGyQWb0a3L9ogpZJUxufTVwEvBjVX2Lqh6iqhMJeEoRQNH7uFj9XQLcWRrBb13g2OoOOAdc18doC/HrwI9MpStqa7uaAW+SUMx6HPAr4ERVfYeqHgysSpK1622A3E7qxnLSgZPHnSZFJJGiH2CctS0iNVU9FPghsC+NOJgU7HrWMsdWSuy+9cAlwCmESasXAhsTFVoWUkNVdRVwKvCwBQBVsr89XURO9iVeLKkMwTHGxVgRkYtV9d3A54xFpIDHmq0u0AQcuwCPtMdWwjy681T1bOC39vvGrP2WgLDG4jMQ1N7nThMH3LIWcs1sn68BhwGvy+zyRWE7WUSDiMe8EjjUHi8x2+wqVf0VoeL9FOCSzMy6qgG1k+/3sIADrivHie6oWem7gTsR6tZm7DxinqMM0SZSTUCyOgEgwLuBr6vqq20+HJbZsqmDDabuDOdOk17ZdBMispngDfwFoYwmDuMoDel90EQVrBpYVgHPA+4TVUt772IVA3HjcYZzwPUKc1oWkZuBow10FZq9l8MIuOzPc4SMliMy92qxsIAznAOupypmFaibE+VK4MWE6aVlY4jaIjZUIU8rYbno2Yzxvftm4nPTi5xfUxwuye0sq+pBqvpqVX2Wqu6VxAMlU+NXHkCtn9twBbfrqvbztar6IuAEQuyrSvMQw2ECXSu5s6nN0Xky1cFmkp3RAKGV+4nAXYz9biXkgn4TOFNEthqwvbWeM9zCNh1h0MULCJUFEzSKVksjcI/2BlYkzqMNLFyPF1+fSTaoutmDd7YNqQzsA7yUUAJ1oqo+F5hIgvEyItfPAddjiZ6+9cA/AMcSKqMnR2C3jsWv6cyDKRozBhay4aqJzSvGbJJh/zkD32MJ4ZbvquoRccOyJGwXB9wO6mVks20i8j7gRYTOX5VkYWZDBjIkgFuRAdxGFk5gjtkumlyfSUK/zVb2oiTgfIox3jeAhyZaRDnNAXUZb4aLFQZVGh7MHwFPI5T11Gh4MGuZxTwsdva65PfNLF4xkC1jqgA7d/Bdc6aSPxs4SVW/pKqHxALbYbX5HXD52HWXE8IGfw9cZEyRMt6wMFyJkBIWZVsCOFkAcPXMfZ5YwOZL3xc9nGvs2p2uqu8E1sYAvDOdAy471kmBkojMicg3gL8FPkTwzBW52qCVlAlpYFG2J8de75DhOml4lKrm8fe6qbMfBH6kqo+Mn+dhgzEHXCxcjeplNPhNxbxJRN5FaP7zcXOwlFssrqLeo3IGTLVFADSbUTurCzhasptPNgE7OmAeZk6VtxGyYBQrnUoeDsBxVCl3JD8VA96fROSNwBOBTwLXmJo5kTBfEWN3kxk7a5aFmypl53sry2+bN2dsdxzw38C+iW0nY7SeHHAdqEoQslPiLvxHEXm9Md5bCXVpVQPeRBv7ZpCSHtMMITRQXuD+zWQYu8bS2qS3svHEQFc1p8p3VfXh0a5jwMNOHHDFPMemQYYicqWIHA88CniW7dxxGGSRHCyVDNPc1gEbpYu/zuJlPe0kDYRLorI+GPi2qh7p8ToHXGrb1TL2XT3b2kBENorISQSv5qOAVxLSoG5MbKhyoj6lPVX6qYJqG5VyfebvWUnT22L+abcqpbT4rrJ9xz6E2QtH2/vKbtN1vnOOrdjCiBNQrxSRL6jqlwlNgR4D3A94ErAnYdZAOVnYMdBcorm1Qi/Vq3K6gajqYoMZW7Vf2NLjTSAy3S5mD5dE5It2LR1oDrhFmbAagaeqdUIr86tNzURV30coen0ccC9CJsa+BI/dyowKpm2YoVeayLZF3j8fFkhaNPSqi1c2W6du1+ATVsHxn5YEXfdV5YBrx25pHK+W/ZvJRhGZAi62v+1ESJe6pzHgve3nOxCCxhNt2KGbtu2TLWw0FlBn58MCS5y8063U7Hw/ZgD/rI1nLsIQSwdcwZhNu/y/zcAf7fFdVa0Y0O5swNvdGPEewEGEYtKKPe+2xK/bJcNWi2WazLVguFQN7TUI4nGsBP5NVW8Rke+2Co7nMd7LATcGDGmOiY2ENLKLkr9P2kIUu953AR5oTBjZa6FJrxXgN7FdII02DAsxXD1Z2BFgvyOECyb6yDo121C+oKrTIvKTzDUae7ZzwPWYITPV2QpURSRtbXcbcF63wM6qvW2klf30F4J3c98+X5I4xPLTFjL4g4G86uqlZwb0lOkMFFkbLWa67PBoAaR2n1vKqIJTi9y/WvNHqBBCHF+2zyn3cw+iMW/h06q6t4h4fxUHXO+ZbqmPTtSsNHaYvPfmRViu3uq4CAncHydUjVdoDEfptV1XsuN7JPAv6WwFB5zLMMrNLFz1XW8D3m3Am4HDCY10TyaEGMqJCtwz0jfQ/T3w3Dgt1gHnMqyA274Yw7VRV0VELhORTwFH2uM75lDpNSDUPvM4Vb07IZ+17IBzGTWGWzBsEG1Iqxc8DXg+8BzgTzTnkPZCaoTwyLEkfWZ6PJLZAefSV1nM46ftVMQ0t9QWfYUQRjiF0NPke21UzG5TtqJq+WzgWaZaTrBwKMQB51IsHw0Lp051lFaVBNFLVi94NaEB0/H2Gb0o0K3QiBe+U1X3XWhDcMC5FFG0Q5Vy4Q9pJBprYl/NEAaJHE9zOVO3nswI1joh/e1oGjP0nOFchkIWGyncEeCSFoPx55h4XSXMLD8uYbrlgEMSVn4lcCfLzHHAuQyFpOldbW24TlKpYpwv8/7YBPY4s+lKnYJ4AcDFjeKOhFCBq5QuQyNxNsBiTpOlIyNxqIjIVuAthLSwcg+dKEep6l4tZpw74FwKy3A3L+Y0WabbPTZeutZAN0djZsNypArcFXjqON44B9zwAm7Dcm24Tpwdlsf5Y+B/aVTFd1PTlzJjGXiGhSQccC7FFlPF1i/GcMv8Ds3YgMcB19Io79FlAFmBRwAHRiYelyC4A254ZUs/bLh2nycil9GoNoiqZTcgiTV9uxL6xTjDuQyFVHMEXATWCYRZfL2qMHiYqpZSR40DzqVQkizKmQwY+gk4LCh+NY0wwXIC1/H/HgSszpyXA86lWCacPW9fAGg9c7cnfTzrFpv7NmHO+HIAEo9z5wg4xiQI7oAbQpKz57kF2CzbsasXwIufdR6hZ0vqsVzqhhHtuN2AgxNgqwPOpaiymR2nunZi3y0XeNOErtR0yUwpqFYCD4gqZaYfjAPOpVAyZXZcqwU/1+fvPovmSnGWAbp1/bQ9HXAuvZLbaS40Td30/U6Zugi4qkd2XDmqrK5SuhRZbmPHjBLpt0pp3sqNwPn0xtExkaiUHhZwKZYkLLDRVMo0vzGd7NMvic6Ny3r0eTt1aQs64Fz6L5lZ5tuSxSo5AS5VK3tR07bTuNhvDrghJblEbZw2tbKesd1qGXD2g2EvM8Av9ztWJMfpKqVLYaVGmGpaarFY+8ZwCTg20puqhHkgj0N9nANuCLXKDOBapVhVM2zUD9nGwn1VOrYJGaNWCw644ZUqzXO7tc3P/VJp54zllguWLSTzFxxwLkWVOrCpDSD6ppolat8MIdulW4aOsrnTOQsOOJeBiS3OTYM8hC5tuCyLzbSwDx1wLgUy4podF4O6r3HA5HJlZpzunQNuCMktVcc6UNn6BfYKNgp5mSplNcPaDjiXYhHcAoDTNmpbPwC/ghC07rY8J37OfPDeVUqXossUzQ6SbBJzPwG/ogfAnaGRIuapXS4F1Cebs+qnaKRX5RIWSL57bZc2XPSilghhjQvs9boDzqWYOmVD9dqSYTSlz2GBRO5kLLdUcKct9rZgntZxsN8ccMMNtrhg6xmbqK/Jy8n334tQsV3vAnCxwmET7jRxGQa1MgFctcWCzoPh7rmMNReZ+K80nCZjIQ644Vcp52jjau9XtYCqrgQO6vbwk5//YJ3AHHAuQyFbaV313W/VbF/gkC6ZNLUzrxi3G+aAG0J1MlEpZwm9TSSzkHtaLRCZMumqdT9g9y6BXbLHNPAnB5zLMMlcArgIujiOuNdqZOqYeQghJNAtw5WA64E/j9sNq/iaHWrJDmaMCcWzvbYXjS1rqroKeGzyfd3KH4GtNvhxbCahOsMNt3pZpXlsVWS4ag+/IwuGewJ3Z/mFo78eN4eJA240ZDpzP+dtuF54Kc1uE2uPB/AkQvPWbsMPJUIo4Mxe2pmuUrrkqVZmGa6XNpwm4FsHPC95vdv5cJePo/3mDDd6DCcpCHs8zKNOGKB4D5o7hS0VbAL8XEQ2OuBchlE2ZRZ0DRtl1aPAtyQq5YtopHOV6S4sMAecNq43ywE3/HJT4sCIAOhpq3Njt8OAJ2a+SzoEbLreLgd+ldiHDjiXoZLraO6AXIvAW65KmQl4v5rgLOkmWTktjP0BsFFVK+O4/hxwwy/X05iGmoKuF8wWm7M+DHhGCuYuVdNbgW/Sh0mtDjiXvGQrzdNQ5+vhehQWmATeSGin0E3sLR5TGfghcGFia6oDzmUoJAFTduEuqzwnNmRV1Ql76ZnAk2meRdcNu90CfMrUXB2XeXAOuNGTuRb3tN6NDZfkSwpQVdV9gXcRKruzjpmlgK0MfFFELhi3VC4H3IhIsmi305zAPIfF4ZaqUtpnRoCUgbcBh2ZU1qVKGTgP+He/aw64UbHh/kBzxcByMk1UROaA5wCvyHyWdAG2LcA7RORWVS2PM7uBp3aNAtPVVfXShIHmlsJEFtCOrvuSiNRU9T7AvwKraEzI6RRsaXxOgE8Ap6pqaRyTlZ3hRlOmkgV+M0srz9EGdqWmqnsDnwLuwtInnEpmM/8B8GGas1UccC5DLzfT8EzeQnf1cKqqa4yRHmmf0W0LvArwa+C1IrI58zcHnMvQy+9pzIq7QUSqS3SYqNlb7yVUA1Tt925kErjUwHadZank0YLdAeeSm1xNI4n55sUWt8XZSqbiRUfG64A3JODoNFcyzRopE1LNXioi55vdVo8ZK27DOeBGRWZotFqYyQBhB7AlTpC6iMyp6suAD9B5nxJN1k/MbKmYOvtyETnLwCx+axxwoyjbaXTAmk2cINrOsWFsI6r6ZuDTpgoupcogpmfVgAngRuBoETkl8Xy6OOBGSxJ3++/tpWsSJ0grhlELJawEjgU+ZIDpJh0sgu0q4IUiclKiXoqDzmUkAWfPT1DV9ap6UPo3VS0n+ZGx3GYnVf2yqs6pas2eF3rMtnlNVfU3qnqYfW7Z74jLyAPOHruq6ntUdV0CtPi3yQgGVb2zqn7XwDLbIdhmW4BPVfUUVd0/gs0B5zIOgIsMVlbVihV2NnkiE2Z7qKqel4CtukR2m1XVuv3fFwzkYt/b9F0uLqMMuAi6UgI2SViurKpHq+pNGWbrhOHmEmCqqm5Q1Tep6ooMw5bGsWWCy3iCTjKPcgK+PVT106o606G91s5uU1X9naoekXyn5+K6jB/YWth0Ua08XFXPSNTApbDZnKpus/+dVtXPqOpeWVbzO+Ay1oCz11aq6j+p6s0GmJkWzo9OnCSqqpep6gsSEJdTNdbvgMu42nFRhTwk8UJWDWwzS1Qla8Zq/90izFDKqq0uLqNsq5Uyj+iBXKeqr1fV6xKwtVMZqxk7LT7Xk9jac5JQgjOZy9gCbgeVzmy1UxKgzbawx1oBbs7Yb7v97/Wq+s+qunvCaOWF1FcXl1EHXOr+31NV32cZJroAqNp5H2v2f5tV9Yuqeq826qM44FzGGXgrVfV5qnpBwmrbElutuohXsmr/t11VT1TVR2bswXIKNgeayziwmLRgNDH18dsGLl1AbZxt4wxRA+eJqvokS2LGgeUy9mpjCgBVvaeqfjJRH9u5+mczzpCZBGjTqvp9A9qEfW7FXfwu4wy4UobRDlDVYy2mlrr6F4qrVTMZIlMWKniMtS7HA9cuLs3AO0RVj1fVazIOkbkEcK0cIdE+i0Hrj6vq/ZPAdcUe4oDLX1yN6KNqmFzjHQoxRSQtEBUrCp0EHgC8FDgSuAONWQELFXPWCYWgsfPyecDXgBNF5Gq/Gw64sQBbBlRNYMu8dzfCsPoj7Xmtgaje4n6l7ebKhKp9JYyt+jFwEnCaiGzxO+GAcwkgWwnsATzCHk8E7moAyk7DSUEWm//EniFThGmiPwBOEZEbEhCXsHYKfsWLI15e0V9grQHuBhxoj12AnYGDgHuZyhhBBs2djtVAU8q8toEwY+0nwE+BP4tIq8av3njVGW7k1cio3h0EHAU8GrgvYRD9RAu7Kz5ie7pyAjTMHrvNHj8DLgHOBi4VkRn73lIGoE2H5QzngBtlwJWB5xNGM+2+hH/fQmh1p8AVhA5ctwIXEVqGb44tw7POmBb24OuNKT/dymZ0cZVy6IEWp3mqas1Ad76piysTNttGaEe+ldAleb0x1w3A5YS+jrcauLa0AXRk0flppPb9kcX2Bt4BbAa+Cmx0sDnDjSTgMupdBVidgC2qfFX7vSYi1UXYktTxkfToXyjMcBjwC3vPY0TkN36HnOFGa8dKGCQyjarOichUBypoS3Uvea2W/exWYEvA+CBjVQHuDDjgHHDjBcLlvGcJtmOUuySOkz39ThRPPLVnNAAe2W918vJOfmUccC79lVXJzyv9cjjgXPqrvq7we+uAc8kRf8nPNb8cDjiX/koKshm/HA44lx5LpjJ8OvmTVws44Fz6bMfFYHpMcnZxwLn0nuTmGW6rPW8DbvJL44Bz6a9EwG0HrvTL4YBz6ZNWac/X2vMfgZu8E5cDzqW/gLvU7LdTRWSb318Xl94bcGkr8r1U9QSb4+1duQq8M7oMMeBgvjxngpBtMk2jQNUrvh1wLn0AXux90lSgKiKecVIg+f/frrI3kyPyFAAAAABJRU5ErkJggg==" alt="" style="height:40px;width:auto"></div>
           <div>
-            <h1>أهلًا يا ${escapeHtml(currentUser)}</h1>
+            <h1>Hello, ${escapeHtml(currentUser)}</h1>
             <p>@${escapeHtml(currentUser)}</p>
           </div>
         </div>
@@ -303,7 +303,7 @@ function render() {
   updateSyncChip();
 }
 function backButton() {
-  return `<button class="btn ghost back-btn" data-action="go-back">رجوع</button>`;
+  return `<button class="btn ghost back-btn" data-action="go-back">Back</button>`;
 }
 
 /* ---------------- تسجيل الدخول ---------------- */
@@ -330,7 +330,7 @@ function renderAuth() {
             <label for="auth-password">password</label>
             <div class="password-wrap">
               <input id="auth-password" type="password" autocomplete="${authMode === "login" ? "current-password" : "new-password"}" dir="ltr" required>
-              <button type="button" class="toggle-password" data-target="auth-password" aria-label="إظهار password" title="إظهار password"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button type="button" class="toggle-password" data-target="auth-password" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
           </div>
           ${authMode === "register" ? `
@@ -338,7 +338,7 @@ function renderAuth() {
             <label for="auth-re-password">re-password</label>
             <div class="password-wrap">
               <input id="auth-re-password" type="password" autocomplete="new-password" dir="ltr" required>
-              <button type="button" class="toggle-password" data-target="auth-re-password" aria-label="إظهار re-password" title="إظهار re-password"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button type="button" class="toggle-password" data-target="auth-re-password" aria-label="Show re-password" title="Show re-password"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
           </div>` : ""}
           <div id="auth-error" class="error"></div>
@@ -354,8 +354,8 @@ function renderAuth() {
       const show = input.type === "password";
       input.type = show ? "text" : "password";
       button.classList.toggle("showing", show);
-      button.setAttribute("aria-label", (show ? "إخفاء " : "إظهار ") + label);
-      button.title = (show ? "إخفاء " : "إظهار ") + label;
+      button.setAttribute("aria-label", (show ? "Hide " : "Show ") + label);
+      button.title = (show ? "Hide " : "Show ") + label;
       input.focus();
     });
   });
@@ -369,29 +369,29 @@ async function handleAuth(event) {
   errorEl.textContent = "";
 
   if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
-    errorEl.textContent = "الـ username يكون من 3 لـ 32 حرف أو رقم، من غير مسافات.";
+    errorEl.textContent = "Username must be 3 to 32 letters or numbers, with no spaces.";
     return;
   }
   if (password.length < 6) {
-    errorEl.textContent = "password يكون 6 حروف أو أرقام على الأقل.";
+    errorEl.textContent = "Password must be at least 6 characters.";
     return;
   }
 
   const users = readUsers();
   const isRegister = authMode === "register";
   if (isRegister && $("#auth-re-password").value !== password) {
-    errorEl.textContent = "password و re-password مش زي بعض.";
+    errorEl.textContent = "Password and re-password do not match.";
     return;
   }
   if (isRegister) {
-    if (users[username]) { errorEl.textContent = "الـ username ده موجود، سجّل دخول."; return; }
+    if (users[username]) { errorEl.textContent = "This username already exists. Please log in."; return; }
     const salt = makeSalt();
     users[username] = { salt, hash: await hashPassword(password, salt), createdAt: Date.now() };
     writeUsers(users);
   } else {
     const record = users[username];
     if (!record || record.hash !== await hashPassword(password, record.salt)) {
-      errorEl.textContent = "الـ username أو password غلط.";
+      errorEl.textContent = "Incorrect username or password.";
       return;
     }
   }
@@ -448,27 +448,27 @@ function findSection(bookId, sectionId) {
   return { book, section: book?.sections.find((section) => section.id === sectionId) };
 }
 
-/* ---------------- الصفحة الرئيسية ---------------- */
+/* ---------------- Home ---------------- */
 function renderHome() {
   const attempts = userData.attempts;
   const totalAnswered = attempts.reduce((sum, item) => sum + item.total, 0);
   const totalCorrect = attempts.reduce((sum, item) => sum + item.correct, 0);
   const accuracy = totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
   const stats = [
-    ["books", userData.books.length, "كتاب"],
-    ["terms", userData.learnedTermIds.length, "مصطلح حفظته"],
-    ["books", allQuestions().length, "سؤال محفوظ"],
-    ["cases", allCases().length, "الحالات المرضية"],
-    ["books", attempts.length, "اختبار خلصته"],
-    ["books", `${accuracy}%`, "الدقة"]
+    ["books", userData.books.length, "Books"],
+    ["terms", userData.learnedTermIds.length, "Terms Learned"],
+    ["books", allQuestions().length, "Saved Questions"],
+    ["cases", allCases().length, "Clinical Cases"],
+    ["books", attempts.length, "Quizzes Completed"],
+    ["books", `${accuracy}%`, "Accuracy"]
   ];
   return `
     <section class="hero clickable" data-action="nav" data-view="books">
-      <h2>جاهز تذاكر يا ${escapeHtml(currentUser)}؟</h2>
+      <h2>Ready to study, ${escapeHtml(currentUser)}?</h2>
       
       <div class="hero-actions">
-        <button class="btn" data-action="nav" data-view="books">ابدأ كتاب جديد</button>
-        <button class="btn secondary" data-action="nav" data-view="terms">راجع المصطلحات</button>
+        <button class="btn" data-action="nav" data-view="books">Start a New Book</button>
+        <button class="btn secondary" data-action="nav" data-view="terms">Review Terms</button>
       </div>
     </section>
     <section class="grid stats">
@@ -477,21 +477,21 @@ function renderHome() {
           <div class="stat-num">${num}</div><div class="stat-label">${label}</div>
         </article>`).join("")}
     </section>
-    <div class="section-head" data-action="nav" data-view="books"><h2>كتبي</h2><span>افتح الكتب</span></div>
+    <div class="section-head" data-action="nav" data-view="books"><h2>My Books</h2><span>Open Books</span></div>
     ${userData.books.length ? `<section class="grid cards">
       ${userData.books.map((book) => `
         <article class="card clickable" data-action="open-book" data-book="${book.id}">
           <h3>${escapeHtml(book.title)}</h3>
-          <p>${book.sections.length} قسم</p>
+          <p>${book.sections.length} Sections</p>
         </article>`).join("")}
-    </section>` : `<section class="card clickable empty" data-action="nav" data-view="books">لسه مفيش حالات مرضية. اضغط هنا وضيف أول كتاب.</section>`}
-    <div class="section-head" data-action="nav" data-view="terms"><h2>المصطلحات الطبية</h2><span>افتح المصطلحات</span></div>
+    </section>` : `<section class="card clickable empty" data-action="nav" data-view="books">No books yet. Tap here to add your first book.</section>`}
+    <div class="section-head" data-action="nav" data-view="terms"><h2>Medical Terms</h2><span>Open Terms</span></div>
     <section class="grid cards">
       <article class="card clickable" data-action="nav" data-view="terms">
-        <h3>قاموس المصطلحات</h3><p>${allTerms().length} مصطلح وبطاقات حفظ</p>
+        <h3>Terms Dictionary</h3><p>${allTerms().length} terms and flashcards</p>
       </article>
       <article class="card clickable" data-action="nav" data-view="cases">
-        <h3>الحالات المرضية</h3><p>${allCases().length} من الحالات المرضية</p>
+        <h3>Clinical Cases</h3><p>${allCases().length} Clinical Cases</p>
       </article>
     </section>`;
 }
@@ -518,9 +518,9 @@ function termCard(term) {
     <div class="term-meta">
       <span class="tag">${escapeHtml(term.category)}</span>
       <span>
-        ${term.custom ? `<button class="learn-btn" data-action="delete-term" data-id="${term.id}">حذف</button>` : ""}
+        ${term.custom ? `<button class="learn-btn" data-action="delete-term" data-id="${term.id}">Delete</button>` : ""}
         <button class="learn-btn ${learned ? "learned" : ""}" data-action="toggle-learned" data-id="${escapeHtml(term.id)}">
-          ${learned ? "حفظته ✓" : "حفظته؟"}</button>
+          ${learned ? "Learned ✓" : "Learned?"}</button>
       </span>
     </div>
   </article>`;
@@ -532,35 +532,35 @@ function renderTerms() {
   return `<div class="terms-view">
     <div class="terms-top-row">
       ${backButton()}
-      <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
+      <button class="btn ghost" data-action="toggle-add-term">Add Term</button>
     </div>
     <section class="panel">
-      <h2>المصطلحات الطبية</h2>
+      <h2>Medical Terms</h2>
       <div class="form-grid">
         <div class="field">
-          <label for="term-search">ابحث بالإنجليزي أو العربي</label>
-          <input id="term-search" type="search" value="${escapeHtml(termState.query)}" placeholder="Hypertension أو ارتفاع ضغط الدم">
+          <label for="term-search">Search in English or Arabic</label>
+          <input id="term-search" type="search" value="${escapeHtml(termState.query)}" placeholder="Hypertension">
         </div>
       </div>
       <div class="chips">
         ${termCategories().map((category) => `
           <button class="chip-btn ${termState.category === category ? "active" : ""}"
-            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category)} (${category === "الكل" ? allTerms().length : allTerms().filter((term) => term.category === category).length})</button>`).join("")}
+            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category === "الكل" ? "All" : category)} (${category === "الكل" ? allTerms().length : allTerms().filter((term) => term.category === category).length})</button>`).join("")}
       </div>
       <div class="form-row mode-row">
-        <button class="btn ghost" data-action="term-mode" data-mode="list">قائمة</button>
-        <button class="btn ghost" data-action="term-mode" data-mode="flash">بطاقات حفظ</button>
-        ${termState.studyIds ? `<button class="btn ghost" data-action="clear-study">كل المصطلحات</button>` : ""}
+        <button class="btn ghost" data-action="term-mode" data-mode="list">List</button>
+        <button class="btn ghost" data-action="term-mode" data-mode="flash">Flashcards</button>
+        ${termState.studyIds ? `<button class="btn ghost" data-action="clear-study">All Terms</button>` : ""}
       </div>
     </section>
 
     ${termState.addOpen ? `<section class="panel">
       <div class="form-grid" style="margin-top:14px">
-        <div class="field"><label for="add-term-en">المصطلح بالإنجليزي</label>
+        <div class="field"><label for="add-term-en">Term in English</label>
           <input id="add-term-en" type="text" dir="ltr" placeholder="Hypertension"></div>
-        <div class="field"><label for="add-term-category">القسم</label>
+        <div class="field"><label for="add-term-category">Section</label>
           <select id="add-term-category">${termCategories().filter((c) => c !== "الكل").map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select></div>
-        <button class="btn" data-action="add-term">إضافة المصطلح</button>
+        <button class="btn" data-action="add-term">Add Term</button>
       </div>
     </section>` : ""}
 
@@ -571,20 +571,20 @@ function renderTerms() {
             ${termState.flipped
               ? `<div class="term-ar">${escapeHtml(flashTerm.ar)}</div>
                  <span class="tag">${escapeHtml(flashTerm.category)}</span>`
-              : `<div class="term-en">${escapeHtml(flashTerm.en)}</div><p class="muted">اضغط عشان تشوف المعنى</p>`}
+              : `<div class="term-en">${escapeHtml(flashTerm.en)}</div><p class="muted">Tap to see the meaning</p>`}
           </div>
         </section>
         <div class="form-row" style="margin-top:14px">
-          <button class="btn ghost" data-action="flash-prev">اللي قبله</button>
+          <button class="btn ghost" data-action="flash-prev">Previous</button>
           <button class="btn ghost" data-action="toggle-learned" data-id="${escapeHtml(flashTerm.id)}">
-            ${userData.learnedTermIds.includes(flashTerm.id) ? "حفظته ✓" : "حفظته؟"}</button>
-          <button class="btn" data-action="flash-next">اللي بعده</button>
+            ${userData.learnedTermIds.includes(flashTerm.id) ? "Learned ✓" : "Learned?"}</button>
+          <button class="btn" data-action="flash-next">Next</button>
         </div>`
-      : `<section class="card empty">مفيش مصطلحات مطابقة.</section>`}
+      : `<section class="card empty">No matching terms.</section>`}
     ` : `
       ${terms.length
         ? `<section class="grid cards" style="margin-top:16px">${terms.map(termCard).join("")}</section>`
-        : `<section class="card empty" style="margin-top:16px">مفيش مصطلحات مطابقة.</section>`}
+        : `<section class="card empty" style="margin-top:16px">No matching terms.</section>`}
     `}
   </div>`;
 }
@@ -594,24 +594,24 @@ function renderBooks() {
   return `
     ${backButton()}
     <section class="panel">
-      <h2>ابعت اسم الكتاب</h2>
+      <h2>Enter Book Name</h2>
       <div class="form-grid">
-        <div class="field"><label for="book-title">اسم الكتاب</label>
+        <div class="field"><label for="book-title">Book Name</label>
           <input id="book-title" type="text" placeholder="Guyton and Hall"></div>
-        <button class="btn" data-action="add-book">إضافة الكتاب</button>
+        <button class="btn" data-action="add-book">Add Book</button>
       </div>
     </section>
-    <div class="section-head"><h2>كتبي</h2></div>
+    <div class="section-head"><h2>My Books</h2></div>
     ${userData.books.length ? `<section class="grid cards">
       ${userData.books.map((book) => `
         <article class="card clickable" data-action="open-book" data-book="${book.id}">
           <h3>${escapeHtml(book.title)}</h3>
-          <p>${book.sections.length} قسم</p>
+          <p>${book.sections.length} Sections</p>
           <div class="form-row" style="margin-top:14px">
-            <button class="btn danger" data-action="delete-book" data-book="${book.id}">حذف الكتاب</button>
+            <button class="btn danger" data-action="delete-book" data-book="${book.id}">Delete Book</button>
           </div>
         </article>`).join("")}
-    </section>` : `<section class="card empty">لسه مفيش كتب محفوظة.</section>`}`;
+    </section>` : `<section class="card empty">No saved books yet.</section>`}`;
 }
 
 function renderBook() {
@@ -622,17 +622,17 @@ function renderBook() {
     <section class="panel">
       <h2>${escapeHtml(book.title)}</h2>
     </section>
-    <div class="section-head"><h2>أقسام الكتاب</h2></div>
+    <div class="section-head"><h2>Book Sections</h2></div>
     ${book.sections.length ? `<section class="grid cards">
       ${book.sections.map((section, index) => `
         <article class="card clickable" data-action="open-section" data-book="${book.id}" data-section="${section.id}">
-          <span class="tag">قسم ${index + 1}</span>
+          <span class="tag">Section ${index + 1}</span>
           <h3 style="margin-top:10px">${sectionTitleHtml(section.title)}</h3>
-          <p>${section.questions.length} سؤال · ${section.cases.length} حالة</p>
+          <p>${section.questions.length} Questions · ${section.cases.length} Cases</p>
           <div class="form-row" style="margin-top:14px">
           </div>
         </article>`).join("")}
-    </section>` : `<section class="card empty">لسه مفيش أقسام.</section>`}`;
+    </section>` : `<section class="card empty">No sections yet.</section>`}`;
 }
 
 function caseCard(item, showSource = false) {
@@ -640,9 +640,9 @@ function caseCard(item, showSource = false) {
     <h3>${escapeHtml(item.title)}</h3>
     ${showSource ? `<p>${escapeHtml(item.bookTitle)} · ${escapeHtml(item.sectionTitle)}</p>` : ""}
     <div class="case-story">${escapeHtml(item.story)}${item.storyEn ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(item.storyEn)}</span>` : ""}</div>
-    ${item.questions ? `<div class="details-box"><strong>أسئلة الحالة</strong>\n${escapeHtml(item.questions)}</div>` : ""}
+    ${item.questions ? `<div class="details-box"><strong>Case Questions</strong>\n${escapeHtml(item.questions)}</div>` : ""}
     <details class="details-box">
-      <summary><strong>التشخيص والعلاج</strong></summary>
+      <summary><strong>Diagnosis and Treatment</strong></summary>
       <div>${escapeHtml(item.diagnosis || "")}${item.diagnosisEn ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(item.diagnosisEn)}</span>` : ""}</div>
       <div>${escapeHtml(item.treatment || "")}${item.treatmentEn ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(item.treatmentEn)}</span>` : ""}</div>
     </details>
@@ -668,8 +668,8 @@ function renderSection() {
       <h2 style="margin-top:10px">${sectionTitleHtml(section.title)}</h2>
       <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
       <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
-        <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
-        <button class="btn ghost" style="flex:1" data-action="show-cases" data-book="${book.id}" data-section="${section.id}">عرض الحالات</button>
+        <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">Start Quiz</button>
+        <button class="btn ghost" style="flex:1" data-action="show-cases" data-book="${book.id}" data-section="${section.id}">View Cases</button>
       </div>
     </section>
     <div id="pdf-viewer"></div>
@@ -682,15 +682,15 @@ function renderCases() {
   return `
     ${backButton()}
     <section class="panel">
-      <h2>الحالات المرضية</h2>
+      <h2>Clinical Cases</h2>
       ${userData.books.some((book) => book.sections.some((section) => section.cases.length)) ? userData.books.filter((book) => book.sections.some((section) => section.cases.length)).map((book) => `
         <div style="margin-top:16px">
           <h3>${escapeHtml(book.title)}</h3>
           ${book.sections.filter((section) => section.cases.length).map((section) => `
             <button class="quiz-option" data-action="open-section-cases" data-book="${book.id}" data-section="${section.id}">
-              ${sectionTitleHtml(section.title)} — ${section.cases.length} من الحالات المرضية
+              ${sectionTitleHtml(section.title)} — ${section.cases.length} Clinical Cases
             </button>`).join("")}
-        </div>`).join("") : `<p class="muted">لسه مفيش حالات مرضية.</p>`}
+        </div>`).join("") : `<p class="muted">No clinical cases yet.</p>`}
     </section>
     ${shown && shown.length
       ? `<section class="grid cards" style="margin-top:16px">${shown.map((item) => caseCard(item, true)).join("")}</section>`
@@ -705,7 +705,7 @@ function renderSectionCases() {
     <section class="panel">
       <h2>${escapeHtml(book.title)}</h2>
       <h3>${sectionTitleHtml(section.title)}</h3>
-      <p class="muted">${section.cases.length} من الحالات المرضية</p>
+      <p class="muted">${section.cases.length} Clinical Cases</p>
     </section>
     <section class="grid cards" style="margin-top:16px">${section.cases.map((item) => caseCard(item)).join("")}</section>`;
 }
@@ -717,11 +717,11 @@ function renderArchive() {
   return `
     ${backButton()}
     <section class="panel">
-      <h2>الأرشيف</h2>
+      <h2>Archive</h2>
       ${tests.length ? tests.map((test) => `
         <button class="quiz-option" data-action="open-archive-test" data-id="${test.id}">
-          اختبار ${test.number} — ${escapeHtml(test.sectionTitle || "")} — ${test.correct} / ${test.total}
-        </button>`).join("") : `<p class="muted">لسه مفيش اختبارات في الأرشيف.</p>`}
+          Quiz ${test.number} — ${escapeHtml(test.sectionTitle || "")} — ${test.correct} / ${test.total}
+        </button>`).join("") : `<p class="muted">No quizzes in the archive yet.</p>`}
     </section>`;
 }
 function renderArchiveTest() {
@@ -730,13 +730,13 @@ function renderArchiveTest() {
   return `
     ${backButton()}
     <section class="panel" style="text-align:center">
-      <h2>اختبار ${test.number}</h2>
+      <h2>Quiz ${test.number}</h2>
       <div class="stat-num">${test.correct} / ${test.total}</div>
       <p class="muted">${escapeHtml(test.sectionTitle || "")}</p>
     </section>
     ${test.questions.map((question, i) => `
       <section class="panel" style="margin-top:16px">
-        <strong>سؤال ${i + 1} من ${test.questions.length}</strong>
+        <strong>Question ${i + 1} of ${test.questions.length}</strong>
         <h3 style="line-height:1.8">${escapeHtml(question.text)}</h3>
         ${question.options.map((option, optionIndex) => {
           let cls = "";
@@ -744,9 +744,9 @@ function renderArchiveTest() {
           else if (test.answers[i] === optionIndex) cls = "wrong";
           return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${escapeHtml(option)}${optionIndex === question.answer ? " ✓" : test.answers[i] === optionIndex ? " ✗" : ""}</div>`;
         }).join("")}
-        <p><strong>إجابتك:</strong> ${test.answers[i] !== null && test.answers[i] !== undefined ? escapeHtml(question.options[test.answers[i]]) : "—"}</p>
-        <p><strong>الإجابة الصحيحة:</strong> ${escapeHtml(question.options[question.answer])}</p>
-        ${question.explanation ? `<div class="details-box"><strong>الشرح:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
+        <p><strong>Your answer:</strong> ${test.answers[i] !== null && test.answers[i] !== undefined ? escapeHtml(question.options[test.answers[i]]) : "—"}</p>
+        <p><strong>Correct answer:</strong> ${escapeHtml(question.options[question.answer])}</p>
+        ${question.explanation ? `<div class="details-box"><strong>Explanation:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
       </section>`).join("")}`;
 }
 
@@ -758,17 +758,17 @@ function renderQuiz() {
     return `
       ${backButton()}
       <section class="panel" style="text-align:center">
-        <h2>نتيجة الاختبار</h2>
+        <h2>Quiz Result</h2>
         <div class="stat-num">${correct} / ${questions.length}</div>
-        <p class="muted">الدقة ${questions.length ? Math.round((correct / questions.length) * 100) : 0}%</p>
+        <p class="muted">Accuracy ${questions.length ? Math.round((correct / questions.length) * 100) : 0}%</p>
         <div class="form-row" style="justify-content:center;margin-top:18px">
-          <button class="btn" data-action="open-section" data-book="${quizState.bookId}" data-section="${quizState.sectionId}">ارجع للقسم</button>
-          <button class="btn ghost" data-action="nav" data-view="home">الصفحة الرئيسية</button>
+          <button class="btn" data-action="open-section" data-book="${quizState.bookId}" data-section="${quizState.sectionId}">Back to Section</button>
+          <button class="btn ghost" data-action="nav" data-view="home">Home</button>
         </div>
       </section>
       ${questions.map((question, i) => `
         <section class="panel" style="margin-top:16px">
-          <strong>سؤال ${i + 1} من ${questions.length}</strong>
+          <strong>Question ${i + 1} of ${questions.length}</strong>
           <h3 style="line-height:1.8">${escapeHtml(question.text)}</h3>
           ${question.options.map((option, optionIndex) => {
             let cls = "";
@@ -776,9 +776,9 @@ function renderQuiz() {
             else if (answers[i] === optionIndex) cls = "wrong";
             return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${escapeHtml(option)}${optionIndex === question.answer ? " ✓" : answers[i] === optionIndex ? " ✗" : ""}</div>`;
           }).join("")}
-          <p><strong>إجابتك:</strong> ${answers[i] !== null && answers[i] !== undefined ? escapeHtml(question.options[answers[i]]) : "—"}</p>
-          <p><strong>الإجابة الصحيحة:</strong> ${escapeHtml(question.options[question.answer])}</p>
-          ${question.explanation ? `<div class="details-box"><strong>الشرح:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
+          <p><strong>Your answer:</strong> ${answers[i] !== null && answers[i] !== undefined ? escapeHtml(question.options[answers[i]]) : "—"}</p>
+          <p><strong>Correct answer:</strong> ${escapeHtml(question.options[question.answer])}</p>
+          ${question.explanation ? `<div class="details-box"><strong>Explanation:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
         </section>`).join("")}`;
   }
   const answered = answers.filter((a) => a !== null && a !== undefined).length;
@@ -786,14 +786,14 @@ function renderQuiz() {
     ${backButton()}
     <section class="panel">
       <div class="form-row" style="justify-content:space-between">
-        <strong>${questions.length} سؤال</strong>
+        <strong>${questions.length} Questions</strong>
         <span class="muted">${escapeHtml(quizState.sectionTitle)}</span>
       </div>
       <div class="progress"><div style="width:${(answered / questions.length) * 100}%"></div></div>
     </section>
     ${questions.map((question, qi) => `
       <section class="panel" style="margin-top:16px">
-        <strong>سؤال ${qi + 1} من ${questions.length}</strong>
+        <strong>Question ${qi + 1} of ${questions.length}</strong>
         <h2 style="line-height:1.8">${escapeHtml(question.text)}${question.textEn ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(question.textEn)}</span>` : ""}</h2>
         ${question.options.map((option, optionIndex) => {
           const cls = answers[qi] === optionIndex ? "chosen" : "";
@@ -801,7 +801,7 @@ function renderQuiz() {
             ${optionIndex + 1}. ${escapeHtml(option)}${question.optionsEn && question.optionsEn[optionIndex] ? ` <span dir="ltr" style="display:block;text-align:left;opacity:.85">${escapeHtml(question.optionsEn[optionIndex])}</span>` : ""}</button>`;
         }).join("")}
       </section>`).join("")}
-    <button class="btn block" style="margin-top:16px" data-action="finish-quiz">شوف النتيجة</button>`;
+    <button class="btn block" style="margin-top:16px" data-action="finish-quiz">See Result</button>`;
 }
 
 /* ---------------- الأفعال ---------------- */
@@ -919,12 +919,12 @@ async function addEnglishToCases(cases) {
 }
 async function addTermAuto() {
   const en = $("#add-term-en").value.trim();
-  if (!en) { toast("اكتب المصطلح بالإنجليزي."); return; }
+  if (!en) { toast("Enter the term in English."); return; }
   if (allTerms().some((term) => term.en.toLowerCase() === en.toLowerCase())) {
-    toast("المصطلح موجود بالفعل"); return;
+    toast("This term already exists"); return;
   }
-  if (!navigator.onLine) { toast("محتاج نت عشان أترجم المصطلح."); return; }
-  toast("بترجم المصطلح...");
+  if (!navigator.onLine) { toast("Internet is required to translate the term."); return; }
+  toast("Translating the term...");
   let ar = "";
   try {
     const response = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=" +
@@ -941,14 +941,14 @@ async function addTermAuto() {
       if (text && !text.startsWith("MYMEMORY WARNING")) ar = text;
     } catch { /* الترجمة فشلت */ }
   }
-  if (!ar || ar.toLowerCase() === en.toLowerCase()) { toast("معرفتش أترجمه، جرّب تاني."); return; }
+  if (!ar || ar.toLowerCase() === en.toLowerCase()) { toast("Could not translate it. Please try again."); return; }
   userData.customTerms.unshift({
     id: `custom:${uid()}`, en, ar,
     category: ($("#add-term-category") ? $("#add-term-category").value : termCategoryFor(en)),
     definition: "", example: "", custom: true
   });
   termState.addOpen = false;
-  saveData(); render(); toast("اتضاف المصطلح.");
+  saveData(); render(); toast("Term added.");
 }
 
 
@@ -1077,7 +1077,7 @@ function generateSectionSummary(book, section) {
     [/قلب|أوعية|cardio/i, `
 
 شرح شامل لنقاط القسم:
-1) عضلة القلب والدورة القلبية: ينقبض الأذينان أولًا ثم البطينان، وتفتح الصمامات وتغلق حسب فرق الضغط بين الحجرات والأوعية الكبيرة. الصمامان الأذينيان البطينيان يمنعان رجوع الدم للأذينين، والصمامان الأبهري والرئوي يمنعان رجوعه للبطينين. أصوات القلب تنتج عن غلق الصمامات، وأي نفخة تعني غالبًا اضطرابًا في تدفق الدم عبر صمام ضيق أو مرتجع.
+1) عضلة القلب والدورة القلبية: ينقبض الأذينان أولًا ثم البطينان، وتفتح الصمامات وتغلق حسب فرق الضغط بين الحجرات والأوعية الكبيرة. الصمامان الأذينيان البطينيان يمنعان Back الدم للأذينين، والصمامان الأبهري والرئوي يمنعان Backه للبطينين. أصوات القلب تنتج عن غلق الصمامات، وأي نفخة تعني غالبًا اضطرابًا في تدفق الدم عبر صمام ضيق أو مرتجع.
 2) الناتج القلبي وحجم الضربة: حجم الضربة هو الفرق بين حجم البطين في نهاية الانبساط وحجمه في نهاية الانقباض. يزداد بزيادة الحمل القبلي وقوة الانقباض، ويقل بزيادة الحمل البعدي الشديد. معدل ضربات القلب يتحكم فيه الجهاز العصبي الذاتي: السمبثاوي يسرع ويقوي، والباراسمبثاوي عبر العصب الحائر يبطئ.
 3) ضغط الدم وتنظيمه: يعتمد على الناتج القلبي والمقاومة الطرفية. على المدى القصير تنظم مستقبلات الضغط في الشريان السباتي والأبهري الضغط لحظة بلحظة، وعلى المدى الطويل تتحكم الكلى في حجم السوائل ونظام الرينين-أنجيوتنسين-ألدوستيرون. ارتفاع الضغط المزمن يجهد القلب ويضر المخ والكلى والعين.
 4) الدورة التاجية وإقفار القلب: عضلة القلب تتغذى من الشرايين التاجية، وأغلب تدفقها يحدث أثناء الانبساط. ضيق هذه الشرايين يسبب ذبحة عند المجهود، وانسدادها المفاجئ بجلطة يسبب احتشاءً يموت فيه جزء من العضلة ما لم يعاد فتح الشريان بسرعة. الألم النموذجي ضاغط خلف عظمة القص وينتشر للذراع أو الفك مع عرق وغثيان.
@@ -1300,7 +1300,7 @@ function generateSectionSummary(book, section) {
   const genericDeep = [
     ["7) التشريح والعلاقات: مكان العضو وعلاقته بما حوله يفسر انتشار الألم والمضاعفات وطريقة الفحص والجراحة، فالألم قد يظهر بعيدًا عن مصدره عبر مسارات عصبية مشتركة.", "Anatomy and relations: An organ's position and neighbors explain pain radiation, complications, examination, and surgery; pain may appear far from its source through shared nerve pathways."],
     ["8) الفسيولوجيا والتنظيم: الجسم يحافظ على توازنه بحلقات تغذية راجعة عصبية وهرمونية، وفهم التنظيم الطبيعي يكشف أين انكسر التوازن في المرض وكيف يصلحه العلاج.", "Physiology and regulation: The body keeps balance through nervous and hormonal feedback loops; understanding normal regulation reveals where balance broke in disease and how treatment restores it."],
-    ["9) الباثولوجيا الخلوية: إصابة الخلية قد تكون قابلة للرجوع بالتورم والتراكمات، أو لا رجعة فيها بالموت الخلوي المبرمج أو النخر، والالتهاب استجابة دفاعية قد تدمر النسيج إذا أفرطت أو طالت.", "Cellular pathology: Cell injury may be reversible with swelling and accumulations, or irreversible by apoptosis or necrosis; inflammation is a defense that damages tissue when excessive or prolonged."],
+    ["9) الباثولوجيا الخلوية: إصابة الخلية قد تكون قابلة للBack بالتورم والتراكمات، أو لا رجعة فيها بالموت الخلوي المبرمج أو النخر، والالتهاب استجابة دفاعية قد تدمر النسيج إذا أفرطت أو طالت.", "Cellular pathology: Cell injury may be reversible with swelling and accumulations, or irreversible by apoptosis or necrosis; inflammation is a defense that damages tissue when excessive or prolonged."],
     ["10) الفحص السريري المنظم: معاينة ثم جس ثم قرع ثم سماع، بترتيب ثابت لا ينسى شيئًا، ومقارنة الناحيتين دائمًا. الفحص الجيد يضيق الاحتمالات قبل أي تحليل ويوجه الفحوصات بدقة.", "Systematic examination: Inspection, palpation, percussion, then auscultation, in fixed order missing nothing, always comparing both sides. Good examination narrows possibilities before any test and directs investigations precisely."],
     ["11) قراءة الفحوصات: قارن النتيجة بالمعدل الطبيعي وبأعراض المريض، وانتبه للاتجاه عبر الزمن لا لرقم واحد، وللأدوية والحالات التي تفسد النتيجة. الفحص لا يعالج وحده بل يجيب سؤالًا محددًا.", "Reading tests: Compare results with reference ranges and the patient's symptoms, watch trends over time not single numbers, and note drugs and conditions that distort results. A test answers a specific question; it does not treat by itself."],
     ["12) خطة العلاج والمتابعة: حدد هدف العلاج ومدته وعلامات نجاحه وخطة بديلة عند الفشل، وراجع الأدوية وتفاعلاتها وحالة الكلى والكبد، واشرح للمريض علامات الخطر وموعد المراجعة.", "Treatment plan and follow-up: Define treatment goals, duration, success signs, and a backup plan, review drugs, interactions, kidney and liver state, and explain danger signs and review timing to the patient."]
@@ -1338,7 +1338,7 @@ document.addEventListener("click", async (event) => {
     navigate(el.dataset.view);
     return;
   }
-  if (action === "generation") { toast("التوليد في السايت الكامل."); return; }
+  if (action === "generation") { toast("Generation is available in the full site."); return; }
   if (action === "open-book") { pickedCaseIds = null; navigate("book", { bookId: el.dataset.book }); return; }
   if (action === "open-section") {
     pickedCaseIds = null;
@@ -1398,7 +1398,7 @@ document.addEventListener("click", async (event) => {
   /* الكتب */
   if (action === "add-book") {
     const title = $("#book-title").value.trim();
-    if (!title) { toast("اكتب اسم الكتاب."); return; }
+    if (!title) { toast("Enter the book name."); return; }
     const sectionTitles = autoBookSections(title);
     userData.books.unshift({
       id: uid(), title,
@@ -1407,11 +1407,11 @@ document.addEventListener("click", async (event) => {
         id: uid(), title: sectionTitle, summary: "", examPoints: "", questions: [], cases: []
       }))
     });
-    saveData(); render(); toast(`اتقسم الكتاب لـ ${sectionTitles.length} قسم.`); return;
+    saveData(); render(); toast(`Book divided into ${sectionTitles.length} sections.`); return;
   }
   if (action === "delete-book") {
     event.stopPropagation();
-    if (!confirm("تحذف الكتاب ده؟")) return;
+    if (!confirm("Delete this book?")) return;
     userData.books = userData.books.filter((book) => book.id !== el.dataset.book);
     saveData(); render(); return;
   }
@@ -1422,7 +1422,7 @@ document.addEventListener("click", async (event) => {
     const generated = generateSectionSummary(book, section);
     section.summary = generated.summary;
     section.examPoints = generated.examPoints;
-    saveData(); render(); toast("اتولد ملخص القسم من الكتاب."); return;
+    saveData(); render(); toast("Section summary generated from the book."); return;
   }
 
   /* القسم: ملخص وPDF */
@@ -1440,10 +1440,10 @@ document.addEventListener("click", async (event) => {
     overlay.innerHTML = `
       <div class="pdf-sheet">
         <h3>PDF</h3>
-        <button class="btn block" data-pdf="view">عرض PDF</button>
-        <button class="btn block" data-pdf="save">حفظ PDF</button>
-        <button class="btn block ghost" data-pdf="share">مشاركة PDF</button>
-        <button class="btn block ghost" data-pdf="cancel">إلغاء</button>
+        <button class="btn block" data-pdf="view">View PDF</button>
+        <button class="btn block" data-pdf="save">Save PDF</button>
+        <button class="btn block ghost" data-pdf="share">Share PDF</button>
+        <button class="btn block ghost" data-pdf="cancel">Cancel</button>
       </div>`;
     document.body.appendChild(overlay);
     overlay.addEventListener("click", async (event) => {
@@ -1458,7 +1458,7 @@ document.addEventListener("click", async (event) => {
         if (holder) {
           const images = window.summaryPdfPageImages(book, section);
           holder.innerHTML = `<section class="panel" style="margin-top:16px;padding:8px">
-            <button class="btn block ghost" data-close-viewer>إغلاق</button>
+            <button class="btn block ghost" data-close-viewer>Close</button>
             ${images.map((src) => `<img src="${src}" alt="PDF" style="width:100%;display:block;margin-top:8px;border-radius:8px">`).join("")}
           </section>`;
           holder.scrollIntoView({ behavior: "smooth" });
@@ -1470,7 +1470,7 @@ document.addEventListener("click", async (event) => {
         link.href = url; link.download = fileName;
         document.body.appendChild(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
-        toast("اتحفظ الملخص PDF على الجهاز.");
+        toast("Summary PDF saved to your device.");
       } else {
         const file = new File([blob], fileName, { type: "application/pdf" });
         try {
@@ -1479,7 +1479,7 @@ document.addEventListener("click", async (event) => {
           } else if (navigator.share) {
             await navigator.share({ title: section.title, text: section.summary || "" });
           } else {
-            toast("المشاركة مش متاحة على الجهاز ده.");
+            toast("Sharing is not available on this device.");
           }
         } catch (error) { /* المستخدم لغى المشاركة */ }
       }
@@ -1494,9 +1494,9 @@ document.addEventListener("click", async (event) => {
     if (!section) return;
     const count = countValue("#quiz-count") || 10;
     const generated = window.generateSectionQuestions(section, count);
-    if (!generated.length) { toast("كل أسئلة القسم موجودة عندك."); return; }
+    if (!generated.length) { toast("You already have all questions for this section."); return; }
     generated.forEach((q) => section.questions.unshift({ id: uid(), ...q }));
-    saveData(); render(); toast(`اتولد ${generated.length} سؤال جديد.`); return;
+    saveData(); render(); toast(`${generated.length} new questions generated.`); return;
   }
   if (action === "generate-cases" || action === "generate-all-cases") {
     let book, section, count;
@@ -1507,27 +1507,27 @@ document.addEventListener("click", async (event) => {
       book = userData.books[0];
       section = book?.sections[0];
       count = countValue("#all-case-count") || 3;
-      if (!section) { toast("ضيف كتاب الأول."); return; }
+      if (!section) { toast("Add a book first."); return; }
     }
     if (!section) return;
     const generated = window.generateSectionCases(section, count);
-    if (!generated.length) { toast("كل حالات القسم موجودة عندك."); return; }
+    if (!generated.length) { toast("You already have all cases for this section."); return; }
     generated.forEach((c) => section.cases.unshift({ id: uid(), ...c }));
     pickedCaseIds = null;
-    saveData(); render(); toast(`اتولدت ${generated.length} حالة جديدة.`); return;
+    saveData(); render(); toast(`${generated.length} new cases generated.`); return;
   }
   if (action === "add-question") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     const text = $("#question-text").value.trim();
     const options = $("#question-options").value.split("\n").map((line) => line.trim()).filter(Boolean);
     const answer = parseInt($("#question-answer").value, 10);
-    if (!section || !text || options.length < 2) { toast("اكتب السؤال واختيارين على الأقل."); return; }
-    if (answer >= options.length) { toast("رقم الإجابة الصحيحة أكبر من الاختيارات."); return; }
+    if (!section || !text || options.length < 2) { toast("Enter the question and at least two options."); return; }
+    if (answer >= options.length) { toast("Correct answer number exceeds the options."); return; }
     section.questions.unshift({
       id: uid(), text, options, answer,
       explanation: $("#question-explain").value.trim()
     });
-    saveData(); render(); toast("اتضاف السؤال."); return;
+    saveData(); render(); toast("Question added."); return;
   }
   if (action === "delete-question") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
@@ -1541,7 +1541,7 @@ document.addEventListener("click", async (event) => {
     const count = 20;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
-    toast("بجهز الاختبار من الملخص...");
+    toast("Preparing the quiz from the summary...");
     const aiQuestions = await aiGenerateFromSummary(section, "quiz");
     const generated = aiQuestions
       ? aiQuestions.slice(0, count).map((q) => {
@@ -1551,8 +1551,8 @@ document.addEventListener("click", async (event) => {
         }).filter((q) => q.text && q.options.length === 4)
       : window.generateSectionQuestions(section, count, usedTexts);
     const questions = generated.map((q) => ({ id: uid(), ...q }));
-    if (!questions.length) { toast("مفيش أسئلة جديدة متاحة."); return; }
-    if (questions.length < count) toast(`اتولد ${questions.length} سؤال.`);
+    if (!questions.length) { toast("No new questions available."); return; }
+    if (questions.length < count) toast(`${questions.length} questions generated.`);
     quizState = {
       bookId: el.dataset.book, sectionId: el.dataset.section, sectionTitle: section.title,
       questions, index: 0, answers: Array(questions.length).fill(null), finished: false
@@ -1601,7 +1601,7 @@ document.addEventListener("click", async (event) => {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     const title = $("#case-title").value.trim();
     const story = $("#case-story").value.trim();
-    if (!section || !title || !story) { toast("اكتب عنوان الحالة والحالة."); return; }
+    if (!section || !title || !story) { toast("Enter the case title and case details."); return; }
     section.cases.unshift({
       id: uid(), title, story,
       questions: $("#case-questions").value.trim(),
@@ -1609,7 +1609,7 @@ document.addEventListener("click", async (event) => {
       treatment: $("#case-treatment").value.trim()
     });
     pickedCaseIds = null;
-    saveData(); render(); toast("اتضافت الحالة."); return;
+    saveData(); render(); toast("Case added."); return;
   }
   if (action === "open-section-cases") {
     navigate("sectionCases", { bookId: el.dataset.book, sectionId: el.dataset.section });
@@ -1619,7 +1619,7 @@ document.addEventListener("click", async (event) => {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
     if (section.cases.length < 10) {
-      toast("بجهز الحالات المرضية...");
+      toast("Preparing clinical cases...");
       const aiCases = await aiGenerateFromSummary(section, "cases");
       if (aiCases) {
         aiCases.filter((c) => !section.cases.some((old) => old.title === splitArEn(c.title).ar)).slice(0, 10 - section.cases.length).forEach((c) => {
@@ -1639,15 +1639,15 @@ document.addEventListener("click", async (event) => {
   if (action === "pick-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     const count = countValue("#case-count");
-    if (!count) { toast("اختار عدد الحالات."); return; }
-    if (!section?.cases.length) { toast("مفيش حالات محفوظة في القسم ده."); return; }
+    if (!count) { toast("Choose the number of cases."); return; }
+    if (!section?.cases.length) { toast("No saved cases in this section."); return; }
     pickedCaseIds = shuffle(section.cases).slice(0, count).map((item) => item.id);
     render(); return;
   }
   if (action === "pick-all-cases") {
     const count = countValue("#all-case-count");
-    if (!count) { toast("اختار عدد الحالات."); return; }
-    if (!allCases().length) { toast("مفيش حالات محفوظة."); return; }
+    if (!count) { toast("Choose the number of cases."); return; }
+    if (!allCases().length) { toast("No saved cases."); return; }
     pickedCaseIds = shuffle(allCases()).slice(0, count).map((item) => item.id);
     render(); return;
   }
@@ -1680,7 +1680,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=90", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=91", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

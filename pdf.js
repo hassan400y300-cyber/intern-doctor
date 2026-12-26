@@ -32,8 +32,8 @@
   function renderPages(book, section) {
     const measure = document.createElement("canvas").getContext("2d");
     const blocks = [
-      { heading: "ملخص القسم", text: section.summary || "", rtl: true },
-      { heading: "نقاط هامة", text: section.examPoints || "", rtl: true }
+      { heading: "Section Summary", text: section.summary || "", rtl: true },
+      { heading: "Key Points", text: section.examPoints || "", rtl: true }
     ];
 
     const pages = [];
