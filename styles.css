@@ -301,3 +301,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--hero); }
 .chip.synced .dot { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
 .chip:not(.synced) .dot { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
 @keyframes dotBlink { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+.term-ar { direction: rtl; text-align: right; unicode-bidi: plaintext; }
+.flashcard .term-ar { text-align: center; }
