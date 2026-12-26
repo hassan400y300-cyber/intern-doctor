@@ -1347,10 +1347,18 @@ document.addEventListener("click", async (event) => {
     termState.category = el.dataset.category;
     termState.studyIds = null;
     termState.flashIndex = 0;
+    const strip = el.closest(".chips");
+    const savedScroll = strip ? strip.scrollLeft : 0;
     render();
     requestAnimationFrame(() => {
-      const active = document.querySelector('.chip.active[data-action="term-category"]');
-      if (active) active.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      const newStrip = document.querySelector(".chips");
+      const active = document.querySelector('.chip-btn.active[data-action="term-category"]');
+      if (!newStrip || !active) return;
+      newStrip.scrollLeft = savedScroll;
+      const stripRect = newStrip.getBoundingClientRect();
+      const chipRect = active.getBoundingClientRect();
+      if (chipRect.left < stripRect.left) newStrip.scrollLeft -= (stripRect.left - chipRect.left + 8);
+      else if (chipRect.right > stripRect.right) newStrip.scrollLeft += (chipRect.right - stripRect.right + 8);
     });
     return;
   }
@@ -1665,7 +1673,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=71", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=72", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
