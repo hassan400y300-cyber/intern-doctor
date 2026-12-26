@@ -292,3 +292,7 @@ input[type="text"], input[type="password"], input[type="search"], textarea, sele
 input:focus, textarea:focus, select:focus { border-color: var(--hero); }
 .term-ar { color: var(--hero); }
 @media (prefers-color-scheme: dark) { .term-ar { color: #bfe9df; } .chip { background: rgba(18,48,58,.82); color: var(--muted); } }
+
+.tabs { background: var(--surface-2); padding: 4px; border-radius: 14px; }
+.tab-btn { border: 0; background: transparent; color: var(--muted); }
+.tab-btn.active { background: var(--surface); color: var(--text); border-color: transparent; }
