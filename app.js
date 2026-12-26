@@ -640,15 +640,12 @@ function caseCard(item, showSource = false) {
   return `<article class="card">
     <h3>${escapeHtml(item.title)}</h3>
     ${showSource ? `<p>${escapeHtml(item.bookTitle)} · ${escapeHtml(item.sectionTitle)}</p>` : ""}
-    <div class="case-story">${escapeHtml(item.story)}</div>
-    ${item.storyEn ? `<div class="case-story" dir="ltr" style="text-align:left">${escapeHtml(item.storyEn)}</div>` : ""}
+    <div class="case-story">${escapeHtml(item.story)}${item.storyEn ? ` <span dir="ltr">${escapeHtml(item.storyEn)}</span>` : ""}</div>
     ${item.questions ? `<div class="details-box"><strong>أسئلة الحالة</strong>\n${escapeHtml(item.questions)}</div>` : ""}
     <details class="details-box">
       <summary><strong>التشخيص والعلاج</strong></summary>
-      <div>${escapeHtml(item.diagnosis || "")}</div>
-      ${item.diagnosisEn ? `<div dir="ltr" style="text-align:left">${escapeHtml(item.diagnosisEn)}</div>` : ""}
-      <div>${escapeHtml(item.treatment || "")}</div>
-      ${item.treatmentEn ? `<div dir="ltr" style="text-align:left">${escapeHtml(item.treatmentEn)}</div>` : ""}
+      <div>${escapeHtml(item.diagnosis || "")}${item.diagnosisEn ? ` <span dir="ltr">${escapeHtml(item.diagnosisEn)}</span>` : ""}</div>
+      <div>${escapeHtml(item.treatment || "")}${item.treatmentEn ? ` <span dir="ltr">${escapeHtml(item.treatmentEn)}</span>` : ""}</div>
     </details>
   </article>`;
 }
@@ -785,12 +782,11 @@ function renderQuiz() {
     ${questions.map((question, qi) => `
       <section class="panel" style="margin-top:16px">
         <strong>سؤال ${qi + 1} من ${questions.length}</strong>
-        <h2 style="line-height:1.8">${escapeHtml(question.text)}</h2>
-        ${question.textEn ? `<p dir="ltr" style="text-align:left;line-height:1.7">${escapeHtml(question.textEn)}</p>` : ""}
+        <h2 style="line-height:1.8">${escapeHtml(question.text)}${question.textEn ? ` <span dir="ltr">${escapeHtml(question.textEn)}</span>` : ""}</h2>
         ${question.options.map((option, optionIndex) => {
           const cls = answers[qi] === optionIndex ? "chosen" : "";
           return `<button class="quiz-option ${cls}" data-action="answer" data-q="${qi}" data-index="${optionIndex}">
-            ${optionIndex + 1}. ${escapeHtml(option)}${question.optionsEn && question.optionsEn[optionIndex] ? `<span dir="ltr" style="display:block;text-align:left;opacity:.85">${escapeHtml(question.optionsEn[optionIndex])}</span>` : ""}</button>`;
+            ${optionIndex + 1}. ${escapeHtml(option)}${question.optionsEn && question.optionsEn[optionIndex] ? ` <span dir="ltr" style="opacity:.85">${escapeHtml(question.optionsEn[optionIndex])}</span>` : ""}</button>`;
         }).join("")}
       </section>`).join("")}
     <button class="btn block" style="margin-top:16px" data-action="finish-quiz">شوف النتيجة</button>`;
@@ -1579,7 +1575,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=49", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=50", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
