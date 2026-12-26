@@ -658,6 +658,13 @@ function renderSection() {
     section.examPoints = generated.examPoints;
     saveData();
   }
+  if (!section.longSummary && navigator.onLine && !section._summaryLoading) {
+    section._summaryLoading = true;
+    aiGenerateLongSummary(book, section).then((text) => {
+      section._summaryLoading = false;
+      if (text) { section.longSummary = text; section.summary = text; saveData(); render(); }
+    });
+  }
   const cases = pickedCaseIds
     ? section.cases.filter((item) => pickedCaseIds.includes(item.id))
     : [];
@@ -856,6 +863,20 @@ function termCategoryFor(en) {
   for (const [pattern, category] of rules) if (pattern.test(t)) return category;
   if (t.startsWith("-") || t.endsWith("-")) return "Prefixes and Suffixes";
   return "My Terms";
+}
+async function aiGenerateLongSummary(book, section) {
+  if (!navigator.onLine) return null;
+  const prompt = "Write a very long, comprehensive, detailed study summary covering at least 80% of this section from the book \"" + book.title + "\", section: " + section.title + ". Mix Arabic and English within each point (Arabic explanation with English medical terms, then English line). Use many numbered points (at least 25), covering definitions, anatomy/physiology, mechanisms, diseases, symptoms, signs, investigations, differential diagnosis, treatment, complications, and exam pearls. End with Key Points section. Return plain text only.";
+  try {
+    const r = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: prompt }] })
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+    return text && text.length > 2000 ? text : null;
+  } catch { return null; }
 }
 async function aiGenerateFromSummary(section, kind) {
   if (!navigator.onLine || !section.summary) return null;
@@ -1680,7 +1701,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=92", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=93", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
