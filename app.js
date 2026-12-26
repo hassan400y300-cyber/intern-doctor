@@ -870,23 +870,29 @@ async function translateArEn(text) {
 }
 async function addEnglishToQuiz() {
   if (!quizState) return;
-  for (const q of quizState.questions) {
-    if (!q.textEn) q.textEn = await translateArEn(q.text);
-    if (!q.optionsEn) {
-      q.optionsEn = [];
-      for (const o of q.options) q.optionsEn.push(await translateArEn(o));
+  const jobs = [];
+  quizState.questions.forEach((q) => {
+    if (!q.textEn) jobs.push(translateArEn(q.text).then((v) => { q.textEn = v; render(); }));
+    if (!q.optionsEn || q.optionsEn.some((v) => !v)) {
+      q.optionsEn = q.optionsEn || [];
+      q.options.forEach((o, i) => {
+        if (!q.optionsEn[i]) jobs.push(translateArEn(o).then((v) => { q.optionsEn[i] = v; render(); }));
+      });
     }
-    if (!q.explanationEn && q.explanation) q.explanationEn = await translateArEn(q.explanation);
-  }
+    if (!q.explanationEn && q.explanation) jobs.push(translateArEn(q.explanation).then((v) => { q.explanationEn = v; }));
+  });
+  await Promise.all(jobs);
   render();
 }
 async function addEnglishToCases(cases) {
-  for (const c of cases) {
-    if (!c.titleEn) c.titleEn = await translateArEn(c.title);
-    if (!c.storyEn) c.storyEn = await translateArEn(c.story);
-    if (!c.diagnosisEn && c.diagnosis) c.diagnosisEn = await translateArEn(c.diagnosis);
-    if (!c.treatmentEn && c.treatment) c.treatmentEn = await translateArEn(c.treatment);
-  }
+  const jobs = [];
+  cases.forEach((c) => {
+    if (!c.titleEn) jobs.push(translateArEn(c.title).then((v) => { c.titleEn = v; render(); }));
+    if (!c.storyEn) jobs.push(translateArEn(c.story).then((v) => { c.storyEn = v; render(); }));
+    if (!c.diagnosisEn && c.diagnosis) jobs.push(translateArEn(c.diagnosis).then((v) => { c.diagnosisEn = v; render(); }));
+    if (!c.treatmentEn && c.treatment) jobs.push(translateArEn(c.treatment).then((v) => { c.treatmentEn = v; render(); }));
+  });
+  await Promise.all(jobs);
   saveData(); render();
 }
 async function addTermAuto() {
@@ -1642,7 +1648,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=65", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=66", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
