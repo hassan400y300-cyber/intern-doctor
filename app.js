@@ -1347,7 +1347,12 @@ document.addEventListener("click", async (event) => {
     termState.category = el.dataset.category;
     termState.studyIds = null;
     termState.flashIndex = 0;
-    render(); return;
+    render();
+    requestAnimationFrame(() => {
+      const active = document.querySelector('.chip.active[data-action="term-category"]');
+      if (active) active.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    });
+    return;
   }
   if (action === "term-mode") { termState.mode = el.dataset.mode; termState.flipped = false; render(); return; }
   if (action === "clear-study") { termState.studyIds = null; render(); return; }
@@ -1660,7 +1665,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=70", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=71", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
