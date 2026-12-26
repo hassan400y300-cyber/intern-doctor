@@ -861,7 +861,7 @@ async function aiGenerateFromSummary(section, kind) {
   if (!navigator.onLine || !section.summary) return null;
   const prompt = kind === "quiz"
     ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
-    : "From this medical section summary, write the 5 most important famous clinical cases. Arabic first line, English second line. Return ONLY a JSON array of 5 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
+    : "From this medical section summary, write the 10 most important famous clinical cases at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
   try {
     const r = await fetch("https://text.pollinations.ai/openai", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1616,13 +1616,23 @@ document.addEventListener("click", async (event) => {
   if (action === "show-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
-    if (section.cases.length < 5) {
-      const generated = window.generateSectionCases(section, 5 - section.cases.length);
-      generated.forEach((c) => section.cases.push({ id: uid(), ...c }));
+    if (section.cases.length < 10) {
+      toast("بجهز الحالات المرضية...");
+      const aiCases = await aiGenerateFromSummary(section, "cases");
+      if (aiCases) {
+        aiCases.slice(0, 10 - section.cases.length).forEach((c) => {
+          const t = splitArEn(c.title), st = splitArEn(c.story), d = splitArEn(c.diagnosis), tr = splitArEn(c.treatment);
+          section.cases.push({ id: uid(), title: t.ar, titleEn: t.en, story: st.ar, storyEn: st.en, diagnosis: d.ar, diagnosisEn: d.en, treatment: tr.ar, treatmentEn: tr.en });
+        });
+      }
+      if (section.cases.length < 10) {
+        const generated = window.generateSectionCases(section, 10 - section.cases.length);
+        generated.forEach((c) => section.cases.push({ id: uid(), ...c }));
+      }
       saveData();
     }
-    pickedCaseIds = section.cases.slice(0, 5).map((item) => item.id);
-    render(); addEnglishToCases(section.cases.slice(0, 5)); return;
+    pickedCaseIds = section.cases.slice(0, 10).map((item) => item.id);
+    render(); addEnglishToCases(section.cases.slice(0, 10)); return;
   }
   if (action === "pick-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
@@ -1659,7 +1669,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=85", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=86", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
