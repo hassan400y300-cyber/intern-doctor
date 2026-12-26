@@ -254,6 +254,7 @@ window.addEventListener("popstate", () => {
 function completeBookSections() {
   let changed = false;
   (userData.books || []).forEach((book) => {
+    (book.sections || []).forEach((sec) => { if (sec.title === "الجلد") sec.title = "الجلدية"; });
     const titles = autoBookSections(book.title);
     if (book.sectionsVersion === 2) return;
     const old = book.sections || [];
@@ -935,7 +936,7 @@ const SECTION_EN = {
   "الجهاز الهضمي": "Digestive system", "الكبد": "Hepatology", "الكلى و المسالك": "Nephrology and Urology",
   "الغدد و السكري": "Endocrinology and Diabetes", "الجهاز العصبي": "Nervous system", "الأمراض المعدية": "Infectious Diseases",
   "الدم": "Haematology", "الأورام و الطب التلطيفي": "Oncology and Palliative Care", "الروماتيزم و المناعة": "Rheumatology and Immunology",
-  "الجلد": "Dermatology", "الطب النفسي": "Psychiatry", "العيون": "Ophthalmology", "الأنف و الأذن و الحنجرة": "ENT",
+  "الجلدية": "Dermatology", "الطب النفسي": "Psychiatry", "العيون": "Ophthalmology", "الأنف و الأذن و الحنجرة": "ENT",
   "طب المسنين": "Geriatric Medicine", "الطوارئ و العناية المركزة": "Emergency and Critical Care", "الجراحة": "Surgery",
   "النساء و التوليد": "Obstetrics and Gynaecology", "الأطفال": "Paediatrics", "التغذية و الأدوية": "Nutrition and Drugs",
   "الخلية و النقل عبر الغشاء": "Cell and Membrane Transport", "العضلات": "Muscle", "الكلى و سوائل الجسم": "Kidneys and Body Fluids",
@@ -981,7 +982,7 @@ function sectionTitleHtml(title) {
 function autoBookSections(title) {
   const t = title.toLowerCase();
   const templates = [
-    [/oxford handbook of clinical medicine|oxford.*clinical medicine|clinical medicine|طب سريري/, ["الطريقة السريرية", "القلب و الأوعية", "الجهاز التنفسي", "الجهاز الهضمي", "الكبد", "الكلى و المسالك", "الغدد و السكري", "الجهاز العصبي", "الأمراض المعدية", "الدم", "الأورام و الطب التلطيفي", "الروماتيزم و المناعة", "الجلد", "الطب النفسي", "العيون", "الأنف و الأذن و الحنجرة", "طب المسنين", "الطوارئ و العناية المركزة", "الجراحة", "النساء و التوليد", "الأطفال", "التغذية و الأدوية"]],
+    [/oxford handbook of clinical medicine|oxford.*clinical medicine|clinical medicine|طب سريري/, ["الطريقة السريرية", "القلب و الأوعية", "الجهاز التنفسي", "الجهاز الهضمي", "الكبد", "الكلى و المسالك", "الغدد و السكري", "الجهاز العصبي", "الأمراض المعدية", "الدم", "الأورام و الطب التلطيفي", "الروماتيزم و المناعة", "الجلدية", "الطب النفسي", "العيون", "الأنف و الأذن و الحنجرة", "طب المسنين", "الطوارئ و العناية المركزة", "الجراحة", "النساء و التوليد", "الأطفال", "التغذية و الأدوية"]],
     [/guyton|physiology|وظائف الأعضاء|فسيولوجي/, ["الخلية و النقل عبر الغشاء", "العضلات", "القلب و الأوعية", "الكلى و سوائل الجسم", "الدم و المناعة", "الجهاز التنفسي", "الجهاز الهضمي", "الاستقلاب و التغذية", "الغدد الصماء", "الجهاز التناسلي", "الجهاز العصبي", "الحواس الخاصة", "فسيولوجيا الرياضة و الطيران"]],
     [/harrison|internal medicine|باطنة/, ["مقدمة و طب وقائي", "الأمراض المعدية", "القلب و الأوعية", "الجهاز التنفسي", "الكلى و المسالك", "الجهاز الهضمي و الكبد", "الغدد و السكري", "الدم و الأورام", "الروماتيزم و المناعة", "الجهاز العصبي", "الجلد و الحساسية", "الطوارئ و العناية المركزة"]],
     [/robbins|pathology|باثولوجي/, ["إصابة الخلية و الالتهاب و الإصلاح", "اضطرابات الدورة الدموية", "الوراثة و المناعة", "الأورام", "الأمراض المعدية", "القلب و الأوعية", "الدم", "الجهاز التنفسي", "الجهاز الهضمي و الكبد و البنكرياس", "الكلى و المسالك", "الجهاز التناسلي و الثدي", "الغدد الصماء", "الجلد و العظام و العضلات", "الجهاز العصبي و العين"]],
@@ -997,7 +998,7 @@ function autoBookSections(title) {
   for (const [pattern, sections] of templates) if (pattern.test(t)) return sections;
   return ["مقدمة", "القلب و الأوعية", "الجهاز التنفسي", "الجهاز الهضمي و الكبد", "الكلى و المسالك",
     "الغدد و السكري", "الدم و المناعة", "الجهاز العصبي", "العضلات و العظام", "الأمراض المعدية",
-    "الجلد", "العيون و الأنف و الأذن و الحنجرة", "الأطفال", "النساء و التوليد", "الجراحة و الطوارئ",
+    "الجلدية", "العيون و الأنف و الأذن و الحنجرة", "الأطفال", "النساء و التوليد", "الجراحة و الطوارئ",
     "الأورام", "الروماتيزم", "الطب النفسي", "التغذية و الوراثة", "الصحة العامة"];
 }
 
@@ -1648,7 +1649,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=66", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=67", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
