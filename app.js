@@ -925,7 +925,7 @@ async function addTermAuto() {
 
 
 const SECTION_EN = {
-  "الطريقة السريرية": "Clinical Method", "القلب و الأوعية": "Cardiology", "الجهاز التنفسي": "Respiratory Medicine",
+  "الطريقة السريرية": "Clinical Method", "القلب و الأوعية": "Cardiology", "الجهاز التنفسي": "Respiratory system",
   "الجهاز الهضمي": "Gastroenterology", "الكبد": "Hepatology", "الكلى و المسالك": "Nephrology and Urology",
   "الغدد و السكري": "Endocrinology and Diabetes", "الجهاز العصبي": "Neurology", "الأمراض المعدية": "Infectious Diseases",
   "الدم": "Haematology", "الأورام و الطب التلطيفي": "Oncology and Palliative Care", "الروماتيزم و المناعة": "Rheumatology and Immunology",
@@ -1642,7 +1642,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=62", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=63", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
