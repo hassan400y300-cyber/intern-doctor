@@ -269,7 +269,7 @@ function render() {
     <div class="shell">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark">✚</div>
+          <div class="brand-mark"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21c6-1 12-7 15-15l3-3-1 5C18 15 11 20 3 21z"/><path d="M14 10l-7 7"/></svg></div>
           <div>
             <h1>أهلًا يا ${escapeHtml(currentUser)}</h1>
             <p>@${escapeHtml(currentUser)}</p>
@@ -1546,7 +1546,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=45", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=46", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
