@@ -673,6 +673,7 @@ function renderSection() {
         <button class="btn ghost" style="flex:1" data-action="show-cases" data-book="${book.id}" data-section="${section.id}">عرض الحالات</button>
       </div>
     </section>
+    <div id="pdf-viewer"></div>
     ${cases.length ? `<section class="grid cards" style="margin-top:16px">${cases.map((item) => caseCard(item)).join("")}</section>` : ""}`;
 }
 
@@ -1351,17 +1352,16 @@ document.addEventListener("click", (event) => {
       const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
       if (choice === "view") {
         const url = URL.createObjectURL(blob);
-        const viewer = document.createElement("div");
-        viewer.className = "pdf-overlay";
-        viewer.innerHTML = `<div style="background:#fff;width:min(96vw,900px);height:92vh;border-radius:14px;overflow:hidden;display:flex;flex-direction:column">
-          <button class="btn block" data-close-viewer>إغلاق</button>
-          <iframe src="${url}" style="flex:1;width:100%;border:0" title="PDF"></iframe></div>`;
-        document.body.appendChild(viewer);
-        viewer.addEventListener("click", (e) => {
-          if (e.target.closest("[data-close-viewer]") || e.target === viewer) {
-            viewer.remove(); URL.revokeObjectURL(url);
-          }
-        });
+        const holder = document.querySelector("#pdf-viewer");
+        if (holder) {
+          holder.innerHTML = `<section class="panel" style="margin-top:16px;padding:8px">
+            <button class="btn block ghost" data-close-viewer>إغلاق</button>
+            <iframe src="${url}" style="width:100%;height:80vh;border:0;margin-top:8px" title="PDF"></iframe></section>`;
+          holder.scrollIntoView({ behavior: "smooth" });
+          holder.querySelector("[data-close-viewer]").addEventListener("click", () => {
+            holder.innerHTML = ""; URL.revokeObjectURL(url);
+          });
+        }
       } else if (choice === "save") {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -1546,7 +1546,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=43", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=44", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
