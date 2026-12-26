@@ -457,9 +457,9 @@ function renderHome() {
   const stats = [
     ["books", userData.books.length, "Books"],
     ["terms", userData.learnedTermIds.length, "Terms Learned"],
-    ["books", allQuestions().length, "Saved Questions"],
+    ["archive", allQuestions().length, "Saved Questions"],
     ["cases", allCases().length, "Clinical Cases"],
-    ["books", attempts.length, "Quizzes Completed"],
+    ["archive", attempts.length, "Quizzes Completed"],
     ["books", `${accuracy}%`, "Accuracy"]
   ];
   return `
@@ -721,14 +721,31 @@ function renderSectionCases() {
 
 function renderArchive() {
   const tests = (userData.attempts || []).filter((item) => item.questions);
+  const byBook = {};
+  tests.forEach((test) => {
+    const book = findBook(test.bookId);
+    const bookTitle = book ? book.title : "Book";
+    byBook[bookTitle] = byBook[bookTitle] || {};
+    const sec = test.sectionTitle || "Section";
+    byBook[bookTitle][sec] = byBook[bookTitle][sec] || [];
+    byBook[bookTitle][sec].push(test);
+  });
   return `
     ${backButton()}
     <section class="panel">
-      <h2>Archive</h2>
-      ${tests.length ? tests.map((test) => `
-        <button class="quiz-option" data-action="open-archive-test" data-id="${test.id}">
-          Quiz ${test.number} — ${escapeHtml(test.sectionTitle || "")} — ${test.correct} / ${test.total}
-        </button>`).join("") : `<p class="muted">No quizzes in the archive yet.</p>`}
+      <h2>Saved Questions</h2>
+      ${tests.length ? Object.entries(byBook).map(([bookTitle, sections]) => `
+        <div style="margin-top:16px">
+          <h3>${escapeHtml(bookTitle)}</h3>
+          ${Object.entries(sections).map(([sectionTitle, list]) => `
+            <div style="margin-top:10px">
+              <strong>${escapeHtml(sectionTitle)}</strong>
+              ${list.map((test) => `
+                <button class="quiz-option" data-action="open-archive-test" data-id="${test.id}">
+                  Quiz ${test.number} — ${test.correct} / ${test.total}
+                </button>`).join("")}
+            </div>`).join("")}
+        </div>`).join("") : `<p class="muted">No solved quizzes yet.</p>`}
     </section>`;
 }
 function renderArchiveTest() {
@@ -1701,7 +1718,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=94", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=95", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
