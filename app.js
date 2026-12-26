@@ -457,7 +457,7 @@ function renderHome() {
     ["books", userData.books.length, "كتاب"],
     ["terms", userData.learnedTermIds.length, "مصطلح حفظته"],
     ["books", allQuestions().length, "سؤال محفوظ"],
-    ["cases", allCases().length, "حالة"],
+    ["cases", allCases().length, "الحالات المرضية"],
     ["books", attempts.length, "اختبار خلصته"],
     ["books", `${accuracy}%`, "الدقة"]
   ];
@@ -490,7 +490,7 @@ function renderHome() {
         <h3>قاموس المصطلحات</h3><p>${allTerms().length} مصطلح وبطاقات حفظ</p>
       </article>
       <article class="card clickable" data-action="nav" data-view="cases">
-        <h3>الحالات المرضية</h3><p>${allCases().length} حالة محفوظة</p>
+        <h3>الحالات المرضية</h3><p>${allCases().length} من الحالات المرضية</p>
       </article>
     </section>`;
 }
@@ -677,22 +677,23 @@ function renderSection() {
 
 function renderCases() {
   const cases = allCases();
-  const shown = pickedCaseIds ? cases.filter((item) => pickedCaseIds.includes(item.id)) : cases;
+  const shown = pickedCaseIds ? cases.filter((item) => pickedCaseIds.includes(item.id)) : null;
   return `
     ${backButton()}
     <section class="panel">
       <h2>الحالات المرضية</h2>
-      <p class="muted">${cases.length} حالة محفوظة</p>
-      <div class="form-row">
-        <div class="field count-field"><label for="all-case-count">عدد الحالات</label>
-          <input id="all-case-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
-        <button class="btn" data-action="pick-all-cases">اعرض الحالات</button>
-        <button class="btn ghost" data-action="generate-all-cases">حالات جديدة</button>
-      </div>
+      ${userData.books.length ? userData.books.map((book) => `
+        <div style="margin-top:16px">
+          <h3>${escapeHtml(book.title)}</h3>
+          ${book.sections.map((section) => `
+            <button class="quiz-option" data-action="open-section-cases" data-book="${book.id}" data-section="${section.id}">
+              ${sectionTitleHtml(section.title)} — ${section.cases.length} من الحالات المرضية
+            </button>`).join("")}
+        </div>`).join("") : `<p class="muted">لسه مفيش كتب.</p>`}
     </section>
-    ${shown.length
+    ${shown && shown.length
       ? `<section class="grid cards" style="margin-top:16px">${shown.map((item) => caseCard(item, true)).join("")}</section>`
-      : `<section class="card empty" style="margin-top:16px">لسه مفيش حالات محفوظة.</section>`}`;
+      : ""}`;
 }
 
 /* ---------------- الاختبار ---------------- */
@@ -1594,7 +1595,7 @@ document.addEventListener("click", async (event) => {
     pickedCaseIds = null;
     saveData(); render(); toast("اتضافت الحالة."); return;
   }
-  if (action === "show-cases") {
+  if (action === "show-cases" || action === "open-section-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
     if (section.cases.length < 5) {
@@ -1640,7 +1641,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=82", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=83", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
