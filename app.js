@@ -20,7 +20,7 @@ let view = { name: "home" };
 let viewStack = [];
 let authMode = "login";
 let syncState = "local"; // local | syncing | synced | offline
-let termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
+let termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
 let quizState = null;
 let pickedCaseIds = null;
 
@@ -400,7 +400,7 @@ async function handleAuth(event) {
   userData = loadLocalData(username);
   saveLocalData(); // كاش محلي منفصل لكل username من أول دخول
   localStorage.setItem(LS_SESSION, username);
-  termState = { query: "", category: "الكل", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
+  termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
   quizState = null;
   pickedCaseIds = null;
   viewStack = []; history.replaceState({ view: "home" }, "", "#home");
@@ -426,10 +426,10 @@ function allTerms() {
   const seed = (window.SEED_TERMS || []).map((term) => ({
     id: `seed:${term.en.toLowerCase()}`, ...term, definition: "", example: "", custom: false
   }));
-  const renamed = { "قلب وأوعية": "قلب و أوعية", "كلى ومسالك": "كلى و مسالك", "غدد وسكري": "غدد و سكري",
-    "دم ومناعة": "دم و مناعة", "عضلات وعظام": "عضلات و عظام", "جهاز هضمي وكبد": "جهاز هضمي و كبد",
-    "أطفال ونساء": "أطفال و نساء", "جراحة وطوارئ": "جراحة و طوارئ", "فحوصات وتشخيص": "فحوصات و تشخيص",
-    "بادئات ولواحق": "بادئات و لواحق" };
+  const renamed = { "قلب وأوعية": "Cardiovascular", "كلى ومسالك": "Kidney and Urinary", "غدد وسكري": "Endocrine and Diabetes",
+    "دم ومناعة": "Blood and Immunity", "عضلات وعظام": "Musculoskeletal", "جهاز هضمي وكبد": "Digestive and Liver",
+    "أطفال ونساء": "Pediatrics and Gynecology", "جراحة وطوارئ": "Surgery and Emergency", "فحوصات وتشخيص": "Tests and Diagnosis",
+    "بادئات ولواحق": "Prefixes and Suffixes" };
   const custom = userData.customTerms.map((term) =>
     renamed[term.category] ? { ...term, category: renamed[term.category] } : term);
   return [...custom, ...seed];
@@ -498,13 +498,13 @@ function renderHome() {
 
 /* ---------------- المصطلحات ---------------- */
 function termCategories() {
-  return ["الكل", ...new Set(allTerms().map((term) => term.category).filter(Boolean))];
+  return ["All", ...new Set(allTerms().map((term) => term.category).filter(Boolean))];
 }
 function filteredTerms() {
   const query = termState.query.trim().toLowerCase();
   return allTerms().filter((term) => {
     if (termState.studyIds && !termState.studyIds.includes(term.id)) return false;
-    if (termState.category !== "الكل" && term.category !== termState.category) return false;
+    if (termState.category !== "All" && term.category !== termState.category) return false;
     if (!query) return true;
     return term.en.toLowerCase().includes(query) || term.ar.includes(termState.query.trim()) ||
       (term.definition || "").includes(termState.query.trim());
@@ -545,7 +545,7 @@ function renderTerms() {
       <div class="chips">
         ${termCategories().map((category) => `
           <button class="chip-btn ${termState.category === category ? "active" : ""}"
-            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category === "الكل" ? "All" : category)} (${category === "الكل" ? allTerms().length : allTerms().filter((term) => term.category === category).length})</button>`).join("")}
+            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category === "All" ? "All" : category)} (${category === "All" ? allTerms().length : allTerms().filter((term) => term.category === category).length})</button>`).join("")}
       </div>
       <div class="form-row mode-row">
         <button class="btn ghost" data-action="term-mode" data-mode="list">List</button>
@@ -559,7 +559,7 @@ function renderTerms() {
         <div class="field"><label for="add-term-en">Term in English</label>
           <input id="add-term-en" type="text" dir="ltr" placeholder="Hypertension"></div>
         <div class="field"><label for="add-term-category">Section</label>
-          <select id="add-term-category">${termCategories().filter((c) => c !== "الكل").map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select></div>
+          <select id="add-term-category">${termCategories().filter((c) => c !== "All").map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select></div>
         <button class="btn" data-action="add-term">Add Term</button>
       </div>
     </section>` : ""}
@@ -837,25 +837,25 @@ document.addEventListener("input", (event) => {
 function termCategoryFor(en) {
   const t = en.toLowerCase();
   const rules = [
-    [/cardio|heart|angin|arrhythm|myocard|arter|aort|valv|hypertens|hypotens|tachycard|bradycard|atrial|ventric/, "قلب و أوعية"],
-    [/neuro|brain|cerebr|mening|seizure|epilep|stroke|dementia|parkinson|migraine|coma|paralys/, "جهاز عصبي"],
-    [/pulm|lung|respir|asthm|pneumon|bronch|pleur|dyspnea|hypox/, "جهاز تنفسي"],
-    [/gastro|hepat|liver|intestin|colon|gastr|pancrea|gallbladder|jaundice|cirrhosis|diarrhea|constipat/, "جهاز هضمي و كبد"],
-    [/nephro|renal|kidney|urinar|urine|bladder|prostat|dialysis/, "كلى و مسالك"],
-    [/endocrin|diabet|thyroid|adrenal|pituitar|hormon|insulin|obesity/, "غدد و سكري"],
-    [/hemat|anemia|leukem|platelet|hemoglobin|immun|antibod|lymph|transfusion/, "دم و مناعة"],
-    [/osteo|fracture|arthr|muscle|tendon|ligament|sprain|spine|joint/, "عضلات و عظام"],
-    [/pregnan|obstetric|pediatr|neonat|gynec|uter|ovar|menstru|childbirth|fetus/, "أطفال و نساء"],
-    [/infect|virus|viral|bacter|sepsis|septic|fungal|parasit|tuberculosis|hepatitis/, "عدوى"],
-    [/surgery|surgical|trauma|emergency|wound|hemorrhage|shock|burn/, "جراحة و طوارئ"],
-    [/drug|dose|dosage|tablet|injection|antibiotic|analgesic|anesthes|prescription/, "أدوية"],
-    [/diagnos|biopsy|ultrasound|x-ray|mri|ct scan|ecg|ekg|laboratory|screening/, "فحوصات و تشخيص"],
-    [/anterior|posterior|proximal|distal|medial|lateral|superior|inferior|anatomy/, "تشريح"],
-    [/pain|fatigue|nausea|vomit|dizz|edema|fever|symptom|cough|headache/, "أعراض عامة"]
+    [/cardio|heart|angin|arrhythm|myocard|arter|aort|valv|hypertens|hypotens|tachycard|bradycard|atrial|ventric/, "Cardiovascular"],
+    [/neuro|brain|cerebr|mening|seizure|epilep|stroke|dementia|parkinson|migraine|coma|paralys/, "Nervous system"],
+    [/pulm|lung|respir|asthm|pneumon|bronch|pleur|dyspnea|hypox/, "Respiratory system"],
+    [/gastro|hepat|liver|intestin|colon|gastr|pancrea|gallbladder|jaundice|cirrhosis|diarrhea|constipat/, "Digestive and Liver"],
+    [/nephro|renal|kidney|urinar|urine|bladder|prostat|dialysis/, "Kidney and Urinary"],
+    [/endocrin|diabet|thyroid|adrenal|pituitar|hormon|insulin|obesity/, "Endocrine and Diabetes"],
+    [/hemat|anemia|leukem|platelet|hemoglobin|immun|antibod|lymph|transfusion/, "Blood and Immunity"],
+    [/osteo|fracture|arthr|muscle|tendon|ligament|sprain|spine|joint/, "Musculoskeletal"],
+    [/pregnan|obstetric|pediatr|neonat|gynec|uter|ovar|menstru|childbirth|fetus/, "Pediatrics and Gynecology"],
+    [/infect|virus|viral|bacter|sepsis|septic|fungal|parasit|tuberculosis|hepatitis/, "Infection"],
+    [/surgery|surgical|trauma|emergency|wound|hemorrhage|shock|burn/, "Surgery and Emergency"],
+    [/drug|dose|dosage|tablet|injection|antibiotic|analgesic|anesthes|prescription/, "Pharmacology"],
+    [/diagnos|biopsy|ultrasound|x-ray|mri|ct scan|ecg|ekg|laboratory|screening/, "Tests and Diagnosis"],
+    [/anterior|posterior|proximal|distal|medial|lateral|superior|inferior|anatomy/, "Anatomy"],
+    [/pain|fatigue|nausea|vomit|dizz|edema|fever|symptom|cough|headache/, "General Symptoms"]
   ];
   for (const [pattern, category] of rules) if (pattern.test(t)) return category;
-  if (t.startsWith("-") || t.endsWith("-")) return "بادئات و لواحق";
-  return "مصطلحاتي";
+  if (t.startsWith("-") || t.endsWith("-")) return "Prefixes and Suffixes";
+  return "My Terms";
 }
 async function aiGenerateFromSummary(section, kind) {
   if (!navigator.onLine || !section.summary) return null;
@@ -1680,7 +1680,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=91", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=92", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
