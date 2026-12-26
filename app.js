@@ -647,7 +647,6 @@ function renderBook() {
           <h3 style="margin-top:10px">${sectionTitleHtml(section.title)}</h3>
           <p>${section.questions.length} سؤال · ${section.cases.length} حالة</p>
           <div class="form-row" style="margin-top:14px">
-            <button class="btn danger" data-action="delete-section" data-book="${book.id}" data-section="${section.id}">حذف القسم</button>
           </div>
         </article>`).join("")}
     </section>` : `<section class="card empty">لسه مفيش أقسام.</section>`}`;
@@ -1431,13 +1430,6 @@ document.addEventListener("click", async (event) => {
     book.sections.push({ id: uid(), title, summary: "", examPoints: "", questions: [], cases: [] });
     saveData(); render(); return;
   }
-  if (action === "delete-section") {
-    event.stopPropagation();
-    if (!confirm("تحذف القسم ده؟")) return;
-    const book = findBook(el.dataset.book);
-    if (book) book.sections = book.sections.filter((section) => section.id !== el.dataset.section);
-    saveData(); render(); return;
-  }
 
   if (action === "generate-summary") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
@@ -1680,7 +1672,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=68", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=69", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
