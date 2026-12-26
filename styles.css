@@ -216,6 +216,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--amber); }
   background: var(--surface); color: var(--text); border-radius: 15px;
   padding: 14px 16px; margin-top: 10px; line-height: 1.7;
 }
+.quiz-option.chosen { border-color: var(--accent, #0e7c74); background: rgba(28,171,152,.16); }
 .quiz-option.correct { border-color: var(--ok); background: rgba(99,214,164,.14); }
 .quiz-option.wrong { border-color: var(--danger); background: rgba(255,138,122,.13); }
 .quiz-option:disabled { cursor: default; opacity: 1; }

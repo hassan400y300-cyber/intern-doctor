@@ -758,16 +758,13 @@ function renderQuiz() {
       <div class="progress"><div style="width:${((index + 1) / questions.length) * 100}%"></div></div>
       <h2 style="line-height:1.8">${escapeHtml(question.text)}</h2>
       ${question.options.map((option, optionIndex) => {
-        let cls = "";
-        if (chosen !== null && optionIndex === question.answer) cls = "correct";
-        else if (chosen === optionIndex) cls = "wrong";
-        return `<button class="quiz-option ${cls}" data-action="answer" data-index="${optionIndex}" ${chosen !== null ? "disabled" : ""}>
+        const cls = chosen === optionIndex ? "chosen" : "";
+        return `<button class="quiz-option ${cls}" data-action="answer" data-index="${optionIndex}">
           ${optionIndex + 1}. ${escapeHtml(option)}</button>`;
       }).join("")}
       ${chosen !== null ? `
-        ${question.explanation ? `<div class="details-box">${escapeHtml(question.explanation)}</div>` : ""}
         <button class="btn block" style="margin-top:16px" data-action="next-question">
-          ${index + 1 === questions.length ? "شوف النتيجة" : "السؤال اللي بعده"}</button>` : ""}
+          ${index + 1 === questions.length ? "شوف النتيجة" : "السؤال التالي"}</button>` : ""}
     </section>`;
 }
 
@@ -1406,7 +1403,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (action === "answer") {
-    if (!quizState || quizState.answers[quizState.index] !== null) return;
+    if (!quizState) return;
     quizState.answers[quizState.index] = parseInt(el.dataset.index, 10);
     render(); return;
   }
@@ -1476,7 +1473,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=33", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=34", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
