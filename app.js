@@ -641,11 +641,14 @@ function caseCard(item, showSource = false) {
     <h3>${escapeHtml(item.title)}</h3>
     ${showSource ? `<p>${escapeHtml(item.bookTitle)} · ${escapeHtml(item.sectionTitle)}</p>` : ""}
     <div class="case-story">${escapeHtml(item.story)}</div>
+    ${item.storyEn ? `<div class="case-story" dir="ltr" style="text-align:left">${escapeHtml(item.storyEn)}</div>` : ""}
     ${item.questions ? `<div class="details-box"><strong>أسئلة الحالة</strong>\n${escapeHtml(item.questions)}</div>` : ""}
     <details class="details-box">
       <summary><strong>التشخيص والعلاج</strong></summary>
       <div>${escapeHtml(item.diagnosis || "")}</div>
+      ${item.diagnosisEn ? `<div dir="ltr" style="text-align:left">${escapeHtml(item.diagnosisEn)}</div>` : ""}
       <div>${escapeHtml(item.treatment || "")}</div>
+      ${item.treatmentEn ? `<div dir="ltr" style="text-align:left">${escapeHtml(item.treatmentEn)}</div>` : ""}
     </details>
   </article>`;
 }
@@ -783,10 +786,11 @@ function renderQuiz() {
       <section class="panel" style="margin-top:16px">
         <strong>سؤال ${qi + 1} من ${questions.length}</strong>
         <h2 style="line-height:1.8">${escapeHtml(question.text)}</h2>
+        ${question.textEn ? `<p dir="ltr" style="text-align:left;line-height:1.7">${escapeHtml(question.textEn)}</p>` : ""}
         ${question.options.map((option, optionIndex) => {
           const cls = answers[qi] === optionIndex ? "chosen" : "";
           return `<button class="quiz-option ${cls}" data-action="answer" data-q="${qi}" data-index="${optionIndex}">
-            ${optionIndex + 1}. ${escapeHtml(option)}</button>`;
+            ${optionIndex + 1}. ${escapeHtml(option)}${question.optionsEn && question.optionsEn[optionIndex] ? `<span dir="ltr" style="display:block;text-align:left;opacity:.85">${escapeHtml(question.optionsEn[optionIndex])}</span>` : ""}</button>`;
         }).join("")}
       </section>`).join("")}
     <button class="btn block" style="margin-top:16px" data-action="finish-quiz">شوف النتيجة</button>`;
@@ -844,6 +848,35 @@ function termCategoryFor(en) {
   for (const [pattern, category] of rules) if (pattern.test(t)) return category;
   if (t.startsWith("-") || t.endsWith("-")) return "بادئات و لواحق";
   return "مصطلحاتي";
+}
+async function translateArEn(text) {
+  if (!text || !navigator.onLine) return "";
+  try {
+    const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=" + encodeURIComponent(text));
+    const d = await r.json();
+    return (d && d[0] ? d[0].map((part) => part[0] || "").join("") : "").trim();
+  } catch { return ""; }
+}
+async function addEnglishToQuiz() {
+  if (!quizState) return;
+  for (const q of quizState.questions) {
+    if (!q.textEn) q.textEn = await translateArEn(q.text);
+    if (!q.optionsEn) {
+      q.optionsEn = [];
+      for (const o of q.options) q.optionsEn.push(await translateArEn(o));
+    }
+    if (!q.explanationEn && q.explanation) q.explanationEn = await translateArEn(q.explanation);
+  }
+  render();
+}
+async function addEnglishToCases(cases) {
+  for (const c of cases) {
+    if (!c.titleEn) c.titleEn = await translateArEn(c.title);
+    if (!c.storyEn) c.storyEn = await translateArEn(c.story);
+    if (!c.diagnosisEn && c.diagnosis) c.diagnosisEn = await translateArEn(c.diagnosis);
+    if (!c.treatmentEn && c.treatment) c.treatmentEn = await translateArEn(c.treatment);
+  }
+  saveData(); render();
 }
 async function addTermAuto() {
   const en = $("#add-term-en").value.trim();
@@ -1447,6 +1480,7 @@ document.addEventListener("click", (event) => {
       questions, index: 0, answers: Array(questions.length).fill(null), finished: false
     };
     navigate("quiz");
+    addEnglishToQuiz();
     return;
   }
   if (action === "answer") {
@@ -1508,7 +1542,7 @@ document.addEventListener("click", (event) => {
       saveData();
     }
     pickedCaseIds = section.cases.slice(0, 5).map((item) => item.id);
-    render(); return;
+    render(); addEnglishToCases(section.cases.slice(0, 5)); return;
   }
   if (action === "pick-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
@@ -1545,7 +1579,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=48", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=49", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
