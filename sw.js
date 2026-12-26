@@ -1,13 +1,13 @@
-const CACHE_NAME = "intern-doctor-v64";
+const CACHE_NAME = "intern-doctor-v65";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=64",
-  "./generate.js?v=64",
-  "./pdf.js?v=64",
-  "./app.js?v=64",
-  "./terms.js?v=64",
-  "./firebase-config.js?v=64",
+  "./styles.css?v=65",
+  "./generate.js?v=65",
+  "./pdf.js?v=65",
+  "./app.js?v=65",
+  "./terms.js?v=65",
+  "./firebase-config.js?v=65",
   "./manifest.webmanifest",
   "./icon.svg"
 ];
@@ -41,7 +41,7 @@ self.addEventListener("fetch", (event) => {
   // الصفحة والملفات الأساسية: النت الأول عشان أي تعديل جديد يظهر على طول،
   // والكاش بديل بس لو النت قاطع (أوفلاين).
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: "no-store" })
       .then((response) => {
         if (response && response.ok) {
           const copy = response.clone();
