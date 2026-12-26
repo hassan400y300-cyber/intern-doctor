@@ -780,6 +780,12 @@ function renderAccuracy() {
   const totalCorrect = attempts.reduce((sum, item) => sum + item.correct, 0);
   const accuracy = totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
   const angle = -90 + (accuracy / 100) * 180;
+  setTimeout(() => {
+    const needle = document.querySelector("#acc-needle");
+    const arc = document.querySelector("#acc-arc");
+    if (needle) needle.setAttribute("transform", `rotate(${angle} 120 120)`);
+    if (arc) arc.setAttribute("stroke-dasharray", `${accuracy * 2.83} 283`);
+  }, 60);
   const color = accuracy >= 75 ? "#22c55e" : accuracy >= 50 ? "#f59e0b" : "#ef4444";
   return `
     ${backButton()}
@@ -792,9 +798,9 @@ function renderAccuracy() {
           </linearGradient>
         </defs>
         <path d="M 30 120 A 90 90 0 0 1 210 120" fill="none" stroke="#e5e7eb" stroke-width="22" stroke-linecap="round"/>
-        <path d="M 30 120 A 90 90 0 0 1 210 120" fill="none" stroke="url(#accGrad)" stroke-width="22" stroke-linecap="round" stroke-dasharray="${accuracy * 2.83} 283" style="transition:stroke-dasharray 1s ease"/>
+        <path d="M 30 120 A 90 90 0 0 1 210 120" fill="none" stroke="url(#accGrad)" stroke-width="22" stroke-linecap="round" id="acc-arc" stroke-dasharray="0 283" style="transition:stroke-dasharray 1.4s cubic-bezier(.22,1,.36,1)"/>
         ${[0,25,50,75,100].map((v)=>{const a=Math.PI-(v/100)*Math.PI;const x=120+105*Math.cos(a);const y=120-105*Math.sin(a);return `<text x="${x}" y="${y}" font-size="11" fill="#6b7280" text-anchor="middle">${v}%</text>`;}).join("")}
-        <g transform="rotate(${angle} 120 120)" style="transition:transform 1s ease"><line x1="120" y1="120" x2="120" y2="48" stroke="#073b4c" stroke-width="5" stroke-linecap="round"/></g>
+        <g id="acc-needle" transform="rotate(-90 120 120)" style="transition:transform 1.4s cubic-bezier(.22,1,.36,1)"><line x1="120" y1="120" x2="120" y2="48" stroke="#073b4c" stroke-width="5" stroke-linecap="round"/></g>
         <circle cx="120" cy="120" r="10" fill="#073b4c"/><circle cx="120" cy="120" r="4" fill="#fff"/>
       </svg>
       <div class="stat-num" style="font-size:42px">${accuracy}%</div>
@@ -1749,7 +1755,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=99", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=100", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
