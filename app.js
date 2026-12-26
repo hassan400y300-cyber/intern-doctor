@@ -643,7 +643,7 @@ function renderBook() {
       ${book.sections.map((section, index) => `
         <article class="card clickable" data-action="open-section" data-book="${book.id}" data-section="${section.id}">
           <span class="tag">قسم ${index + 1}</span>
-          <h3 style="margin-top:10px">${escapeHtml(section.title)}</h3>
+          <h3 style="margin-top:10px">${sectionTitleHtml(section.title)}</h3>
           <p>${section.questions.length} سؤال · ${section.cases.length} حالة</p>
           <div class="form-row" style="margin-top:14px">
             <button class="btn danger" data-action="delete-section" data-book="${book.id}" data-section="${section.id}">حذف القسم</button>
@@ -682,7 +682,7 @@ function renderSection() {
     ${backButton()}
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
-      <h2 style="margin-top:10px">${escapeHtml(section.title)}</h2>
+      <h2 style="margin-top:10px">${sectionTitleHtml(section.title)}</h2>
       <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
       <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
         <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
@@ -924,6 +924,54 @@ async function addTermAuto() {
 }
 
 
+const SECTION_EN = {
+  "الطريقة السريرية": "Clinical Method", "القلب و الأوعية": "Cardiology", "الجهاز التنفسي": "Respiratory Medicine",
+  "الجهاز الهضمي": "Gastroenterology", "الكبد": "Hepatology", "الكلى و المسالك": "Nephrology and Urology",
+  "الغدد و السكري": "Endocrinology and Diabetes", "الجهاز العصبي": "Neurology", "الأمراض المعدية": "Infectious Diseases",
+  "الدم": "Haematology", "الأورام و الطب التلطيفي": "Oncology and Palliative Care", "الروماتيزم و المناعة": "Rheumatology and Immunology",
+  "الجلد": "Dermatology", "الطب النفسي": "Psychiatry", "العيون": "Ophthalmology", "الأنف و الأذن و الحنجرة": "ENT",
+  "طب المسنين": "Geriatric Medicine", "الطوارئ و العناية المركزة": "Emergency and Critical Care", "الجراحة": "Surgery",
+  "النساء و التوليد": "Obstetrics and Gynaecology", "الأطفال": "Paediatrics", "التغذية و الأدوية": "Nutrition and Drugs",
+  "الخلية و النقل عبر الغشاء": "Cell and Membrane Transport", "العضلات": "Muscle", "الكلى و سوائل الجسم": "Kidneys and Body Fluids",
+  "الدم و المناعة": "Blood and Immunity", "الاستقلاب و التغذية": "Metabolism and Nutrition", "الغدد الصماء": "Endocrine System",
+  "الجهاز التناسلي": "Reproductive System", "الحواس الخاصة": "Special Senses", "فسيولوجيا الرياضة و الطيران": "Sports and Aviation Physiology",
+  "مقدمة و طب وقائي": "Introduction and Preventive Medicine", "الجهاز الهضمي و الكبد": "Gastroenterology and Hepatology",
+  "الدم و الأورام": "Haematology and Oncology", "الجلد و الحساسية": "Dermatology and Allergy",
+  "إصابة الخلية و الالتهاب و الإصلاح": "Cell Injury, Inflammation and Repair", "اضطرابات الدورة الدموية": "Circulatory Disorders",
+  "الوراثة و المناعة": "Genetics and Immunity", "الأورام": "Neoplasia", "الجهاز الهضمي و الكبد و البنكرياس": "GI, Liver and Pancreas",
+  "الجهاز التناسلي و الثدي": "Genital System and Breast", "الجلد و العظام و العضلات": "Skin, Bones and Muscles",
+  "الجهاز العصبي و العين": "Nervous System and Eye", "الرأس و الرقبة": "Head and Neck", "الظهر و العمود الفقري": "Back and Spine",
+  "الصدر": "Thorax", "البطن": "Abdomen", "الحوض و العجان": "Pelvis and Perineum", "الطرف العلوي": "Upper Limb", "الطرف السفلي": "Lower Limb",
+  "مبادئ علم الأدوية": "Principles of Pharmacology", "الجهاز العصبي الذاتي": "Autonomic Nervous System",
+  "القلب و الأوعية و الكلى": "Cardiovascular and Renal Drugs", "الجهاز العصبي المركزي": "Central Nervous System",
+  "الهرمونات و السكري": "Hormones and Diabetes", "مضادات الميكروبات": "Antimicrobials",
+  "أدوية السرطان و المناعة": "Cancer and Immune Drugs", "الجهاز الهضمي و التنفسي و الدم": "GI, Respiratory and Blood Drugs",
+  "السموم": "Toxicology", "الكيمياء الحيوية": "Biochemistry", "المناعة": "Immunology", "الميكروبيولوجي": "Microbiology",
+  "الباثولوجي": "Pathology", "الفارماكولوجي": "Pharmacology", "الصحة العامة": "Public Health",
+  "الجهاز العضلي الهيكلي": "Musculoskeletal System", "الجهاز العصبي و الطب النفسي": "Neurology and Psychiatry",
+  "الكلى": "Renal System", "الأحماض الأمينية و البروتينات": "Amino Acids and Proteins", "الإنزيمات": "Enzymes",
+  "الكربوهيدرات": "Carbohydrates", "الدهون": "Lipids", "الأحماض النووية و تصنيع البروتين": "Nucleic Acids and Protein Synthesis",
+  "الفيتامينات و الهرمونات": "Vitamins and Hormones", "التغذية و البيولوجيا الجزيئية": "Nutrition and Molecular Biology",
+  "البكتيريا": "Bacteria", "الفيروسات": "Viruses", "الفطريات": "Fungi", "الطفيليات": "Parasites",
+  "مضادات الميكروبات و التطعيمات": "Antimicrobials and Vaccines", "مبادئ الجراحة و السوائل و الصدمة": "Surgical Principles, Fluids and Shock",
+  "الجروح و العدوى و الحروق": "Wounds, Infection and Burns", "الرأس و الرقبة و الثدي و الغدد": "Head, Neck, Breast and Endocrine",
+  "الصدر و القلب و الأوعية": "Chest, Heart and Vessels", "البطن و الجهاز الهضمي": "Abdomen and GI Tract",
+  "الكبد و المرارة و البنكرياس": "Liver, Gallbladder and Pancreas", "المسالك و الأطفال": "Urology and Paediatric Surgery",
+  "الإصابات و الطوارئ": "Trauma and Emergency", "الأورام و زراعة الأعضاء": "Tumours and Transplantation",
+  "النمو و التطور و التغذية": "Growth, Development and Nutrition", "حديثي الولادة": "Neonatology",
+  "الأمراض المعدية و التطعيمات": "Infections and Vaccination", "الجهاز التنفسي و القلب": "Respiratory and Cardiology",
+  "الجهاز الهضمي و الكلى": "Gastroenterology and Nephrology", "الدم و الغدد": "Haematology and Endocrinology",
+  "المناعة و الحساسية": "Immunology and Allergy", "الوراثة و الطوارئ": "Genetics and Emergency",
+  "الحمل الطبيعي و رعايته": "Normal Pregnancy and Antenatal Care", "الولادة": "Labour and Delivery",
+  "مضاعفات الحمل": "Pregnancy Complications", "أمراض النساء": "Gynaecological Disorders",
+  "الأورام النسائية": "Gynaecological Oncology", "العقم و الخصوبة و تنظيم الأسرة": "Infertility, Fertility and Contraception",
+  "مقدمة": "Introduction", "العضلات و العظام": "Muscles and Bones", "العيون و الأنف و الأذن و الحنجرة": "Eyes and ENT",
+  "الجراحة و الطوارئ": "Surgery and Emergency", "الروماتيزم": "Rheumatology", "التغذية و الوراثة": "Nutrition and Genetics"
+};
+function sectionTitleHtml(title) {
+  const en = SECTION_EN[title];
+  return escapeHtml(title) + (en ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(en)}</span>` : "");
+}
 function autoBookSections(title) {
   const t = title.toLowerCase();
   const templates = [
