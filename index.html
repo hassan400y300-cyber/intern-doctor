@@ -8,17 +8,32 @@
   <title>MedLattice</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=61">
+  <link rel="stylesheet" href="styles.css?v=62">
+  <style>
+    :root{--bg:#edf3f3;--surface:#ffffff;--surface-2:#e2eeee;--border:#d3e2e2;--text:#102a33;--muted:#5b737c;--hero:#073b4c;--hero-dark:#073b4c}
+    @media (prefers-color-scheme:dark){:root{--bg:#0a2027;--surface:#12303a;--surface-2:#173a46;--border:#24505e;--text:#eef7f5;--muted:#a9c4c0}}
+    body{background:var(--bg)!important}
+    .hero{background:#073b4c!important}
+    .card,.panel{background:var(--surface)!important}
+    .btn{background:#073b4c!important;color:#fff!important}
+    .btn.secondary{background:rgba(255,255,255,.18)!important}
+    .btn.ghost{background:var(--surface)!important;color:var(--text)!important}
+    .tabs{background:var(--surface-2)!important;padding:4px;border-radius:14px}
+    .tab-btn{border:0!important;background:transparent!important;color:var(--muted)!important}
+    .tab-btn.active{background:var(--surface)!important;color:var(--text)!important}
+    .chip-btn.active{background:#073b4c!important;color:#fff!important;border-color:#073b4c!important}
+    input,textarea,select{background:var(--surface)!important;color:var(--text)!important}
+  </style>
 </head>
 <body>
   <div id="app" aria-live="polite"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <section id="print-area" aria-hidden="true"></section>
 
-  <script src="firebase-config.js?v=61"></script>
-  <script src="terms.js?v=61"></script>
-  <script src="generate.js?v=61"></script>
-  <script src="pdf.js?v=61"></script>
-  <script src="app.js?v=61"></script>
+  <script src="firebase-config.js?v=62"></script>
+  <script src="terms.js?v=62"></script>
+  <script src="generate.js?v=62"></script>
+  <script src="pdf.js?v=62"></script>
+  <script src="app.js?v=62"></script>
 </body>
 </html>
