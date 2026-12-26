@@ -447,7 +447,7 @@ function renderHome() {
   return `
     <section class="hero clickable" data-action="nav" data-view="books">
       <h2>جاهز تذاكر يا ${escapeHtml(currentUser)}؟</h2>
-      <p>ابعت اسم الكتاب ويتقسم لأقسامه، وكل قسم له ملخص واختبارات وحالات بالعدد اللي تحدده ومن غير تكرار.</p>
+      <p>ابعت اسم الكتاب ويتقسم لأقسامه، وكل قسم له ملخص واختبارات وحالات.</p>
       <div class="hero-actions">
         <button class="btn" data-action="nav" data-view="books">ابدأ كتاب جديد</button>
         <button class="btn secondary" data-action="nav" data-view="terms">راجع المصطلحات</button>
@@ -1574,7 +1574,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=51", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=52", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
