@@ -270,13 +270,20 @@
     const bank = [...hardFor(section.title), ...bankFor(section.title).questions].filter((q) => !existing.has(q.text));
     const hardCount = hardFor(section.title).filter((q) => !existing.has(q.text)).length;
     const picked = [...shuffle(bank.slice(0, hardCount)), ...shuffle(bank.slice(hardCount))].slice(0, count);
-    const filled = picked.map((q) => ({ ...q, options: shuffle([...q.options].map((option, i) => ({ option, correct: i === q.answer }))).reduce((acc, item, i) => { acc.options.push(item.option); if (item.correct) acc.answer = i; return acc; }, { ...q, options: [], answer: 0 }) }))
+    const filled = picked.map((q) => shuffle([...q.options].map((option, i) => ({ option, correct: i === q.answer }))).reduce((acc, item, i) => { acc.options.push(item.option); if (item.correct) acc.answer = i; return acc; }, { ...q, options: [], answer: 0 }))
     if (filled.length < count) filled.push(...termQuestions(section, count - filled.length, existing));
     return filled;
   };
   window.generateSectionCases = function (section, count) {
     const existing = new Set((section.cases || []).map((c) => c.title));
     const bank = bankFor(section.title).cases.filter((c) => !existing.has(c.title));
-    return shuffle(bank).slice(0, count).map((c) => ({ ...c }));
+    const picked = shuffle(bank).slice(0, count).map((c) => ({ ...c }));
+    if (picked.length < count) {
+      const seen = new Set([...existing, ...picked.map((c) => c.title)]);
+      const extra = [];
+      BANKS.forEach((b) => ((b[1] && b[1].cases) || []).forEach((c) => { if (!seen.has(c.title)) { seen.add(c.title); extra.push({ ...c }); } }));
+      picked.push(...shuffle(extra).slice(0, count - picked.length));
+    }
+    return picked;
   };
 })();
