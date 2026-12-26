@@ -1351,16 +1351,15 @@ document.addEventListener("click", (event) => {
       const blob = window.makeSummaryPdf(book, section);
       const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
       if (choice === "view") {
-        const url = URL.createObjectURL(blob);
         const holder = document.querySelector("#pdf-viewer");
         if (holder) {
+          const images = window.summaryPdfPageImages(book, section);
           holder.innerHTML = `<section class="panel" style="margin-top:16px;padding:8px">
             <button class="btn block ghost" data-close-viewer>إغلاق</button>
-            <iframe src="${url}" style="width:100%;height:80vh;border:0;margin-top:8px" title="PDF"></iframe></section>`;
+            ${images.map((src) => `<img src="${src}" alt="PDF" style="width:100%;display:block;margin-top:8px;border-radius:8px">`).join("")}
+          </section>`;
           holder.scrollIntoView({ behavior: "smooth" });
-          holder.querySelector("[data-close-viewer]").addEventListener("click", () => {
-            holder.innerHTML = ""; URL.revokeObjectURL(url);
-          });
+          holder.querySelector("[data-close-viewer]").addEventListener("click", () => { holder.innerHTML = ""; });
         }
       } else if (choice === "save") {
         const url = URL.createObjectURL(blob);
@@ -1546,7 +1545,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=46", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=47", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

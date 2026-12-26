@@ -133,6 +133,9 @@
     return bytes;
   }
 
+  window.summaryPdfPageImages = function (book, section) {
+    return renderPages(book, section).map((canvas) => canvas.toDataURL("image/jpeg", 0.85));
+  };
   window.makeSummaryPdf = function (book, section) {
     const pages = renderPages(book, section);
     const encoder = new TextEncoder();
