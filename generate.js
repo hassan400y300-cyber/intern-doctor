@@ -226,12 +226,53 @@
     return copy;
   }
 
-  window.generateSectionQuestions = function (section, count) {
-    const existing = new Set((section.questions || []).map((q) => q.text));
+  const TERM_CATEGORIES = [
+    [/قلب|أوعية|cardio/i, ["قلب و أوعية"]],
+    [/تنفسي|رئة|respir|pulm/i, ["جهاز تنفسي"]],
+    [/كلى|مسالك|renal|kidney/i, ["كلى و مسالك"]],
+    [/هضمي|كبد|gastro|hepat/i, ["جهاز هضمي و كبد"]],
+    [/غدد|سكري|هرمون|endocrin|diabet/i, ["غدد و سكري"]],
+    [/عصبي|مخ|أعصاب|neuro/i, ["مخ و أعصاب"]],
+    [/دم|مناعة|hemat|immun/i, ["دم و مناعة"]],
+    [/معدية|عدوى|ميكروب|infect/i, ["أمراض معدية", "دم و مناعة"]]
+  ];
+  function termQuestions(section, needed, existing) {
+    const terms = (window.SEED_TERMS || []).map((t) => Array.isArray(t) ? { en: t[0], ar: t[1], category: t[2] } : t);
+    let categories = [];
+    for (const [pattern, cats] of TERM_CATEGORIES) if (pattern.test(section.title || "")) categories = cats;
+    const pool = shuffle(terms.filter((t) => !categories.length || categories.includes(t.category)));
+    const rest = shuffle(terms.filter((t) => !pool.includes(t)));
+    const forms = [
+      (t) => `مريض يوصف حالته بمصطلح ${t.en}. المعنى الأدق للمصطلح:`,
+      (t) => `في تقرير طبي ورد مصطلح ${t.en}. المقصود به تحديدًا:`,
+      (t) => `أي معنى يطابق مصطلح ${t.en} دون غيره؟`,
+      (t) => `طالب طب يراجع مصطلح ${t.en}. تعريفه الصحيح:`
+    ];
+    const out = [];
+    for (const term of [...pool, ...rest]) {
+      if (out.length >= needed) break;
+      const text = forms[out.length % forms.length](term);
+      if (existing.has(text)) continue;
+      const sameCategory = terms.filter((t) => t.category === term.category && t.ar !== term.ar);
+      const distractors = shuffle(sameCategory.length >= 3 ? sameCategory : terms.filter((t) => t.ar !== term.ar))
+        .slice(0, 3).map((t) => t.ar);
+      if (distractors.length < 3) continue;
+      const options = shuffle([term.ar, ...distractors]);
+      out.push({ text, options, answer: options.indexOf(term.ar),
+        explanation: `${term.en} يعني ${term.ar}، وهو من قسم ${term.category}.` });
+      existing.add(text);
+    }
+    return out;
+  }
+
+  window.generateSectionQuestions = function (section, count, extraExisting) {
+    const existing = new Set([...(section.questions || []).map((q) => q.text), ...(extraExisting || [])]);
     const bank = [...hardFor(section.title), ...bankFor(section.title).questions].filter((q) => !existing.has(q.text));
     const hardCount = hardFor(section.title).filter((q) => !existing.has(q.text)).length;
     const picked = [...shuffle(bank.slice(0, hardCount)), ...shuffle(bank.slice(hardCount))].slice(0, count);
-    return picked.map((q) => ({ ...q, options: shuffle([...q.options].map((option, i) => ({ option, correct: i === q.answer }))).reduce((acc, item, i) => { acc.options.push(item.option); if (item.correct) acc.answer = i; return acc; }, { ...q, options: [], answer: 0 }) }));
+    const filled = picked.map((q) => ({ ...q, options: shuffle([...q.options].map((option, i) => ({ option, correct: i === q.answer }))).reduce((acc, item, i) => { acc.options.push(item.option); if (item.correct) acc.answer = i; return acc; }, { ...q, options: [], answer: 0 }) }))
+    if (filled.length < count) filled.push(...termQuestions(section, count - filled.length, existing));
+    return filled;
   };
   window.generateSectionCases = function (section, count) {
     const existing = new Set((section.cases || []).map((c) => c.title));

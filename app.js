@@ -260,7 +260,9 @@ function render() {
     book: renderBook,
     section: renderSection,
     cases: renderCases,
-    quiz: renderQuiz
+    quiz: renderQuiz,
+    archive: renderArchive,
+    archiveTest: renderArchiveTest
   };
   const main = (views[view.name] || renderHome)();
   appEl.innerHTML = `
@@ -684,7 +686,7 @@ function renderSection() {
         <div class="field count-field"><label for="quiz-count">عدد الأسئلة</label>
           <input id="quiz-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
         <button class="btn" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
-        <button class="btn ghost" data-action="generate-questions" data-book="${book.id}" data-section="${section.id}">أسئلة جديدة</button>
+        <button class="btn ghost" data-action="open-archive">الأرشيف</button>
       </div>
       ${section.questions.length ? `<div class="details-box">
         ${section.questions.map((question) => `
@@ -729,6 +731,45 @@ function renderCases() {
 }
 
 /* ---------------- الاختبار ---------------- */
+
+function renderArchive() {
+  const tests = (userData.attempts || []).filter((item) => item.questions);
+  return `
+    ${backButton()}
+    <section class="panel">
+      <h2>الأرشيف</h2>
+      ${tests.length ? tests.map((test) => `
+        <button class="quiz-option" data-action="open-archive-test" data-id="${test.id}">
+          اختبار ${test.number} — ${escapeHtml(test.sectionTitle || "")} — ${test.correct} / ${test.total}
+        </button>`).join("") : `<p class="muted">لسه مفيش اختبارات في الأرشيف.</p>`}
+    </section>`;
+}
+function renderArchiveTest() {
+  const test = (userData.attempts || []).find((item) => item.id === view.testId);
+  if (!test?.questions) return renderArchive();
+  return `
+    ${backButton()}
+    <section class="panel" style="text-align:center">
+      <h2>اختبار ${test.number}</h2>
+      <div class="stat-num">${test.correct} / ${test.total}</div>
+      <p class="muted">${escapeHtml(test.sectionTitle || "")}</p>
+    </section>
+    ${test.questions.map((question, i) => `
+      <section class="panel" style="margin-top:16px">
+        <strong>سؤال ${i + 1} من ${test.questions.length}</strong>
+        <h3 style="line-height:1.8">${escapeHtml(question.text)}</h3>
+        ${question.options.map((option, optionIndex) => {
+          let cls = "";
+          if (optionIndex === question.answer) cls = "correct";
+          else if (test.answers[i] === optionIndex) cls = "wrong";
+          return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${escapeHtml(option)}${optionIndex === question.answer ? " ✓" : test.answers[i] === optionIndex ? " ✗" : ""}</div>`;
+        }).join("")}
+        <p><strong>إجابتك:</strong> ${test.answers[i] !== null && test.answers[i] !== undefined ? escapeHtml(question.options[test.answers[i]]) : "—"}</p>
+        <p><strong>الإجابة الصحيحة:</strong> ${escapeHtml(question.options[question.answer])}</p>
+        ${question.explanation ? `<div class="details-box"><strong>الشرح:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
+      </section>`).join("")}`;
+}
+
 function renderQuiz() {
   if (!quizState) return renderBooks();
   const { questions, index, answers, finished } = quizState;
@@ -790,6 +831,17 @@ function countValue(id) {
 
 document.addEventListener("input", (event) => {
   const target = event.target;
+  if (target.id === "quiz-count") {
+    const digits = target.value.replace(/\D/g, "");
+    target.value = digits ? String(Math.min(100, parseInt(digits, 10))) : "0";
+    clearTimeout(window.__quizAutoStart);
+    if (parseInt(target.value, 10) > 0) {
+      window.__quizAutoStart = setTimeout(() => {
+        document.querySelector('[data-action="start-quiz"]')?.click();
+      }, 1200);
+    }
+    return;
+  }
   if (target.classList?.contains("count-input")) {
     // أول رقم يكتبه يبدّل الصفر على طول: 0 ثم 5 تبقى 5 مش 05.
     const digits = target.value.replace(/\D/g, "");
@@ -1402,13 +1454,18 @@ document.addEventListener("click", (event) => {
     if (section) section.questions = section.questions.filter((q) => q.id !== el.dataset.id);
     saveData(); render(); return;
   }
+  if (action === "open-archive") { navigate("archive"); return; }
+  if (action === "open-archive-test") { navigate("archiveTest", { testId: el.dataset.id }); return; }
   if (action === "start-quiz") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
-    const count = countValue("#quiz-count");
+    const count = Math.min(100, countValue("#quiz-count"));
     if (!count) { toast("اختار عدد الأسئلة."); return; }
-    if (!section?.questions.length) { toast("مفيش أسئلة محفوظة في القسم ده."); return; }
-    // من غير تكرار داخل الاختبار: كل سؤال بيظهر مرة واحدة بس.
-    const questions = shuffle(section.questions).slice(0, count);
+    if (!section) return;
+    const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
+    const generated = window.generateSectionQuestions(section, count, usedTexts);
+    const questions = generated.map((q) => ({ id: uid(), ...q }));
+    if (!questions.length) { toast("مفيش أسئلة جديدة متاحة."); return; }
+    if (questions.length < count) toast(`اتولد ${questions.length} سؤال.`);
     quizState = {
       bookId: el.dataset.book, sectionId: el.dataset.section, sectionTitle: section.title,
       questions, index: 0, answers: Array(questions.length).fill(null), finished: false
@@ -1428,9 +1485,11 @@ document.addEventListener("click", (event) => {
     } else {
       quizState.finished = true;
       const correct = quizState.answers.filter((answer, i) => answer === quizState.questions[i].answer).length;
+      const number = (userData.attempts || []).reduce((max, item) => Math.max(max, item.number || 0), 0) + 1;
       userData.attempts.unshift({
-        id: uid(), date: Date.now(), total: quizState.questions.length, correct,
-        bookId: quizState.bookId, sectionId: quizState.sectionId
+        id: uid(), number, date: Date.now(), total: quizState.questions.length, correct,
+        bookId: quizState.bookId, sectionId: quizState.sectionId, sectionTitle: quizState.sectionTitle,
+        questions: quizState.questions, answers: quizState.answers
       });
       saveData();
     }
@@ -1487,7 +1546,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=36", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=37", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
