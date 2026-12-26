@@ -777,7 +777,6 @@ function renderQuiz() {
         <span class="muted">${escapeHtml(quizState.sectionTitle)}</span>
       </div>
       <div class="progress"><div style="width:${(answered / questions.length) * 100}%"></div></div>
-      <p class="muted">جاوبت ${answered} من ${questions.length}</p>
     </section>
     ${questions.map((question, qi) => `
       <section class="panel" style="margin-top:16px">
@@ -1575,7 +1574,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=50", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=51", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
