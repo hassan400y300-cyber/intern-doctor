@@ -545,7 +545,7 @@ function renderTerms() {
       <div class="chips">
         ${termCategories().map((category) => `
           <button class="chip-btn ${termState.category === category ? "active" : ""}"
-            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join("")}
+            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category)} (${category === "الكل" ? allTerms().length : allTerms().filter((term) => term.category === category).length})</button>`).join("")}
       </div>
       <div class="form-row mode-row">
         <button class="btn ghost" data-action="term-mode" data-mode="list">قائمة</button>
@@ -1675,7 +1675,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=74", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=75", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
