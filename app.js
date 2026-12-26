@@ -785,13 +785,17 @@ function renderAccuracy() {
     ${backButton()}
     <section class="panel" style="text-align:center">
       <h2>Accuracy</h2>
-      <svg viewBox="0 0 200 120" style="width:100%;max-width:320px">
-        <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#e5e7eb" stroke-width="18" stroke-linecap="round"/>
-        <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="${color}" stroke-width="18" stroke-linecap="round" stroke-dasharray="${accuracy * 2.51} 251"/>
-        <g transform="rotate(${angle} 100 100)"><line x1="100" y1="100" x2="100" y2="38" stroke="#111827" stroke-width="4" stroke-linecap="round"/></g>
-        <circle cx="100" cy="100" r="8" fill="#111827"/>
-        <text x="20" y="118" font-size="12">0%</text>
-        <text x="158" y="118" font-size="12">100%</text>
+      <svg viewBox="0 0 240 150" style="width:100%;max-width:360px;filter:drop-shadow(0 10px 20px rgba(0,0,0,.15))">
+        <defs>
+          <linearGradient id="accGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#ef4444"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#22c55e"/>
+          </linearGradient>
+        </defs>
+        <path d="M 30 120 A 90 90 0 0 1 210 120" fill="none" stroke="#e5e7eb" stroke-width="22" stroke-linecap="round"/>
+        <path d="M 30 120 A 90 90 0 0 1 210 120" fill="none" stroke="url(#accGrad)" stroke-width="22" stroke-linecap="round" stroke-dasharray="${accuracy * 2.83} 283" style="transition:stroke-dasharray 1s ease"/>
+        ${[0,25,50,75,100].map((v)=>{const a=Math.PI-(v/100)*Math.PI;const x=120+105*Math.cos(a);const y=120-105*Math.sin(a);return `<text x="${x}" y="${y}" font-size="11" fill="#6b7280" text-anchor="middle">${v}%</text>`;}).join("")}
+        <g transform="rotate(${angle} 120 120)" style="transition:transform 1s ease"><line x1="120" y1="120" x2="120" y2="48" stroke="#073b4c" stroke-width="5" stroke-linecap="round"/></g>
+        <circle cx="120" cy="120" r="10" fill="#073b4c"/><circle cx="120" cy="120" r="4" fill="#fff"/>
       </svg>
       <div class="stat-num" style="font-size:42px">${accuracy}%</div>
       <p class="muted">${totalCorrect} / ${totalAnswered} correct</p>
@@ -1745,7 +1749,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=97", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=98", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
