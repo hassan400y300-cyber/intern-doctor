@@ -348,3 +348,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--mint); box-shado
 }
 
 .hero-actions { display: flex; flex-direction: row; direction: ltr; }
+
+.hero-actions { flex-wrap: nowrap; }
+.hero-actions .btn { flex: 1; white-space: nowrap; }
