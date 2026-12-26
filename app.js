@@ -236,6 +236,7 @@ window.addEventListener("offline", () => { syncState = "offline"; updateSyncChip
 function navigate(name, params = {}, push = true) {
   if (push && currentUser && view.name !== name) viewStack.push(view);
   view = { name, ...params };
+  try { sessionStorage.setItem("internDoctor.view", JSON.stringify(view)); } catch {}
   if (push) history.pushState({ view: name }, "", `#${name}`);
   render();
   window.scrollTo({ top: 0 });
@@ -243,6 +244,7 @@ function navigate(name, params = {}, push = true) {
 function goBackPage() {
   const previous = viewStack.pop();
   view = previous || { name: "home" };
+  try { sessionStorage.setItem("internDoctor.view", JSON.stringify(view)); } catch {}
   render();
   window.scrollTo({ top: 0 });
 }
@@ -1744,8 +1746,8 @@ document.addEventListener("click", async (event) => {
     currentUser = savedUser;
     userData = loadLocalData(savedUser);
     saveLocalData();
-    view = { name: "home" };
-    viewStack = []; history.replaceState({ view: "home" }, "", "#home");
+    try { view = JSON.parse(sessionStorage.getItem("internDoctor.view")) || { name: "home" }; } catch { view = { name: "home" }; }
+    viewStack = [];
     render();
     // من غير password ما نقدرش نفتح جلسة قاعدة بيانات جديدة؛
     // لو إعدادات Firebase موجودة، تسجيل الدخول من جديد بيكمل المزامنة.
@@ -1755,7 +1757,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=100", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=101", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
