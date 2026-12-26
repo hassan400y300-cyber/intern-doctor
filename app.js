@@ -681,10 +681,7 @@ function renderSection() {
 
     <section class="panel">
       <h3>اختبار القسم</h3>
-      <p class="muted">${section.questions.length} سؤال محفوظ</p>
       <div class="form-row">
-        <div class="field count-field"><label for="quiz-count">عدد الأسئلة</label>
-          <input id="quiz-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
         <button class="btn" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
         <button class="btn ghost" data-action="open-archive">الأرشيف</button>
       </div>
@@ -1452,8 +1449,7 @@ document.addEventListener("click", (event) => {
   if (action === "open-archive-test") { navigate("archiveTest", { testId: el.dataset.id }); return; }
   if (action === "start-quiz") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
-    const count = Math.min(100, countValue("#quiz-count"));
-    if (!count) { toast("اختار عدد الأسئلة."); return; }
+    const count = 10;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
     const generated = window.generateSectionQuestions(section, count, usedTexts);
@@ -1540,7 +1536,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=38", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=39", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
