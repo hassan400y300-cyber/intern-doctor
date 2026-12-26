@@ -661,48 +661,17 @@ function renderSection() {
   }
   const cases = pickedCaseIds
     ? section.cases.filter((item) => pickedCaseIds.includes(item.id))
-    : section.cases;
+    : [];
   return `
     ${backButton()}
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
       <h2 style="margin-top:10px">${escapeHtml(section.title)}</h2>
-      <div class="form-grid">
-        <div class="field"><label for="section-summary">ملخص القسم</label>
-          <textarea id="section-summary" style="min-height:420px">${escapeHtml(section.summary || "")}</textarea></div>
-        <div class="field"><label for="section-exam">نقاط هامة</label>
-          <textarea id="section-exam">${escapeHtml(section.examPoints || "")}</textarea></div>
-        <div class="form-row">
-          <button class="btn" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">حفظ PDF</button>
-          <button class="btn ghost" data-action="generate-summary" data-book="${book.id}" data-section="${section.id}">ملخص جديد</button>
-        </div>
+      <div class="form-row" style="flex-wrap:nowrap">
+        <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
+        <button class="btn ghost" style="flex:1" data-action="show-cases" data-book="${book.id}" data-section="${section.id}">عرض الحالات</button>
       </div>
-    </section>
-
-    <section class="panel">
-      <h3>اختبار القسم</h3>
-      <div class="form-row">
-        <button class="btn" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">ابدأ الاختبار</button>
-        <button class="btn ghost" data-action="open-archive">الأرشيف</button>
-      </div>
-      ${section.questions.length ? `<div class="details-box">
-        ${section.questions.map((question) => `
-          <div class="form-row" style="justify-content:space-between">
-            <span>${escapeHtml(question.text)}</span>
-            <button class="btn danger" data-action="delete-question" data-book="${book.id}" data-section="${section.id}" data-id="${question.id}">حذف</button>
-          </div>`).join("")}
-      </div>` : ""}
-    </section>
-
-    <section class="panel">
-      <h3>حالات القسم</h3>
-      <p class="muted">${section.cases.length} حالة محفوظة</p>
-      <div class="form-row">
-        <div class="field count-field"><label for="case-count">عدد الحالات</label>
-          <input id="case-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0"></div>
-        <button class="btn" data-action="pick-cases" data-book="${book.id}" data-section="${section.id}">اعرض الحالات</button>
-        <button class="btn ghost" data-action="generate-cases" data-book="${book.id}" data-section="${section.id}">حالات جديدة</button>
-      </div>
+      <button class="btn block" style="margin-top:12px" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
     </section>
     ${cases.length ? `<section class="grid cards" style="margin-top:16px">${cases.map((item) => caseCard(item)).join("")}</section>` : ""}`;
 }
@@ -1356,17 +1325,20 @@ document.addEventListener("click", (event) => {
   if (action === "save-summary" || action === "save-pdf") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!book || !section) return;
-    section.summary = $("#section-summary").value;
-    section.examPoints = $("#section-exam").value;
-    saveData();
-    if (action === "save-summary") { toast("اتحفظ الملخص."); return; }
+    if (!section.summary) {
+      const generated = generateSectionSummary(book, section);
+      section.summary = generated.summary;
+      section.examPoints = generated.examPoints;
+      saveData();
+    }
     const overlay = document.createElement("div");
     overlay.className = "pdf-overlay";
     overlay.innerHTML = `
       <div class="pdf-sheet">
-        <h3>حفظ الملخص PDF</h3>
-        <button class="btn block" data-pdf="save">حفظ</button>
-        <button class="btn block ghost" data-pdf="share">مشاركة</button>
+        <h3>PDF</h3>
+        <button class="btn block" data-pdf="view">عرض PDF</button>
+        <button class="btn block" data-pdf="save">حفظ PDF</button>
+        <button class="btn block ghost" data-pdf="share">مشاركة PDF</button>
         <button class="btn block ghost" data-pdf="cancel">إلغاء</button>
       </div>`;
     document.body.appendChild(overlay);
@@ -1377,7 +1349,11 @@ document.addEventListener("click", (event) => {
       if (!choice || choice === "cancel") return;
       const blob = window.makeSummaryPdf(book, section);
       const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
-      if (choice === "save") {
+      if (choice === "view") {
+        const url = URL.createObjectURL(blob);
+        window.open(url, "_blank");
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } else if (choice === "save") {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url; link.download = fileName;
@@ -1515,6 +1491,17 @@ document.addEventListener("click", (event) => {
     pickedCaseIds = null;
     saveData(); render(); toast("اتضافت الحالة."); return;
   }
+  if (action === "show-cases") {
+    const { section } = findSection(el.dataset.book, el.dataset.section);
+    if (!section) return;
+    if (section.cases.length < 5) {
+      const generated = window.generateSectionCases(section, 5 - section.cases.length);
+      generated.forEach((c) => section.cases.push({ id: uid(), ...c }));
+      saveData();
+    }
+    pickedCaseIds = section.cases.slice(0, 5).map((item) => item.id);
+    render(); return;
+  }
   if (action === "pick-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     const count = countValue("#case-count");
@@ -1550,7 +1537,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=40", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=41", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
