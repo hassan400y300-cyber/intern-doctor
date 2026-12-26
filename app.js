@@ -744,7 +744,21 @@ function renderQuiz() {
           <button class="btn" data-action="open-section" data-book="${quizState.bookId}" data-section="${quizState.sectionId}">ارجع للقسم</button>
           <button class="btn ghost" data-action="nav" data-view="home">الصفحة الرئيسية</button>
         </div>
-      </section>`;
+      </section>
+      ${questions.map((question, i) => `
+        <section class="panel" style="margin-top:16px">
+          <strong>سؤال ${i + 1} من ${questions.length}</strong>
+          <h3 style="line-height:1.8">${escapeHtml(question.text)}</h3>
+          ${question.options.map((option, optionIndex) => {
+            let cls = "";
+            if (optionIndex === question.answer) cls = "correct";
+            else if (answers[i] === optionIndex) cls = "wrong";
+            return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${escapeHtml(option)}${optionIndex === question.answer ? " ✓" : answers[i] === optionIndex ? " ✗" : ""}</div>`;
+          }).join("")}
+          <p><strong>إجابتك:</strong> ${answers[i] !== null && answers[i] !== undefined ? escapeHtml(question.options[answers[i]]) : "—"}</p>
+          <p><strong>الإجابة الصحيحة:</strong> ${escapeHtml(question.options[question.answer])}</p>
+          ${question.explanation ? `<div class="details-box"><strong>الشرح:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
+        </section>`).join("")}`;
   }
   const question = questions[index];
   const chosen = answers[index];
@@ -1473,7 +1487,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=34", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=35", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
