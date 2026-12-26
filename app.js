@@ -834,12 +834,6 @@ document.addEventListener("input", (event) => {
   if (target.id === "quiz-count") {
     const digits = target.value.replace(/\D/g, "");
     target.value = digits ? String(Math.min(100, parseInt(digits, 10))) : "0";
-    clearTimeout(window.__quizAutoStart);
-    if (parseInt(target.value, 10) > 0) {
-      window.__quizAutoStart = setTimeout(() => {
-        document.querySelector('[data-action="start-quiz"]')?.click();
-      }, 1200);
-    }
     return;
   }
   if (target.classList?.contains("count-input")) {
@@ -1546,7 +1540,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=37", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=38", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
