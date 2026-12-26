@@ -150,9 +150,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--amber); }
 }
 .count-field:focus-within { outline: none !important; box-shadow: none !important; }
 
-.chips { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; margin: 14px 0; padding-bottom: 6px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.chips { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; margin: 14px 0; padding-bottom: 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-behavior: smooth; overscroll-behavior-x: contain; touch-action: pan-x pan-y; will-change: scroll-position; transform: translateZ(0); }
+.chips::-webkit-scrollbar { display: none; }
 .chip-btn {
-  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y;
   padding: 8px 13px; border-radius: 999px; flex: 0 0 auto; white-space: nowrap; cursor: pointer;
 }
 .chip-btn.active { background: var(--amber); color: var(--amber-text); border-color: var(--amber); font-weight: 800; }
