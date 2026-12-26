@@ -9,9 +9,9 @@
      README.md بتمنع أي username يشوف أو يعدّل بيانات غيره.
    ============================================================ */
 
-const LS_USERS = "internDoctor.users.v1";
-const LS_SESSION = "internDoctor.session.v1";
-const dataKey = (username) => `internDoctor.data.${username}.v1`;
+const LS_USERS = "internDoctor.users.v2";
+const LS_SESSION = "internDoctor.session.v2";
+const dataKey = (username) => `internDoctor.data.v2.${username}.v1`;
 const pendingKey = (username) => `internDoctor.pendingSync.${username}.v1`;
 
 let currentUser = null;
@@ -1671,7 +1671,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=88", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=89", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
