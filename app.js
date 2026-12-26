@@ -1350,10 +1350,9 @@ document.addEventListener("click", async (event) => {
     const strip = el.closest(".chips");
     const savedScroll = strip ? strip.scrollLeft : 0;
     render();
-    requestAnimationFrame(() => {
-      const newStrip = document.querySelector(".chips");
-      const active = document.querySelector('.chip-btn.active[data-action="term-category"]');
-      if (!newStrip || !active) return;
+    const newStrip = document.querySelector(".chips");
+    const active = document.querySelector('.chip-btn.active[data-action="term-category"]');
+    if (newStrip && active) {
       newStrip.style.scrollBehavior = "auto";
       newStrip.scrollLeft = savedScroll;
       const stripRect = newStrip.getBoundingClientRect();
@@ -1361,8 +1360,8 @@ document.addEventListener("click", async (event) => {
       let target = savedScroll;
       if (chipRect.left < stripRect.left) target = savedScroll - (stripRect.left - chipRect.left + 8);
       else if (chipRect.right > stripRect.right) target = savedScroll + (chipRect.right - stripRect.right + 8);
-      requestAnimationFrame(() => newStrip.scrollTo({ left: target, behavior: "smooth" }));
-    });
+      if (target !== savedScroll) newStrip.scrollTo({ left: target, behavior: "smooth" });
+    }
     return;
   }
   if (action === "term-mode") { termState.mode = el.dataset.mode; termState.flipped = false; render(); return; }
@@ -1676,7 +1675,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=73", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=74", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
