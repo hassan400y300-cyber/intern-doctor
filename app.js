@@ -1654,6 +1654,15 @@ document.addEventListener("click", async (event) => {
 });
 
 /* ---------------- البداية ---------------- */
+(function hardReset() {
+  try {
+    if (!localStorage.getItem("internDoctor.reset.v89")) {
+      Object.keys(localStorage).filter((k) => k.startsWith("internDoctor.")).forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem("internDoctor.reset.v89", "1");
+      if (window.caches) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+    }
+  } catch {}
+})();
 (function init() {
   const savedUser = localStorage.getItem(LS_SESSION);
   if (savedUser && readUsers()[savedUser]) {
@@ -1671,7 +1680,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=89", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=90", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
