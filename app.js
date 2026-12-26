@@ -531,7 +531,6 @@ function renderTerms() {
   return `<div class="terms-view">
     <div class="terms-top-row">
       ${backButton()}
-      <button class="btn ghost" data-action="toggle-new-terms">مصطلحات جديدة</button>
       <button class="btn ghost" data-action="toggle-add-term">ضيف مصطلح</button>
     </div>
     <section class="panel">
@@ -554,26 +553,14 @@ function renderTerms() {
       </div>
     </section>
 
-    ${(termState.newOpen || termState.addOpen) ? `<section class="panel">
-      ${termState.newOpen ? `
-      <div class="form-row" style="margin-top:14px">
-        <div class="field">
-          <label for="new-term-section">اكتب القسم اللي عاوز فيه المصطلحات</label>
-          <input id="new-term-section" type="text" placeholder="القلب، الجراحة العامة، طب الأطفال، الأشعة">
-        </div>
-        <div class="field count-field">
-          <label for="new-term-count">العدد</label>
-          <input id="new-term-count" class="count-input" type="text" inputmode="numeric" pattern="[0-9]*" value="0">
-        </div>
-        <button class="btn" data-action="new-terms">مصطلحات جديدة</button>
-      </div>
-      <p class="muted small">اكتب أي قسم يعجبك، أو سيب الخانة فاضية واختار قسم من فوق.</p>` : ""}
-      ${termState.addOpen ? `
+    ${termState.addOpen ? `<section class="panel">
       <div class="form-grid" style="margin-top:14px">
         <div class="field"><label for="add-term-en">المصطلح بالإنجليزي</label>
           <input id="add-term-en" type="text" dir="ltr" placeholder="Hypertension"></div>
+        <div class="field"><label for="add-term-category">القسم</label>
+          <select id="add-term-category">${termCategories().filter((c) => c !== "الكل").map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select></div>
         <button class="btn" data-action="add-term">إضافة المصطلح</button>
-      </div>` : ""}
+      </div>
     </section>` : ""}
 
     ${termState.mode === "flash" ? `
@@ -917,7 +904,7 @@ async function addTermAuto() {
   const en = $("#add-term-en").value.trim();
   if (!en) { toast("اكتب المصطلح بالإنجليزي."); return; }
   if (allTerms().some((term) => term.en.toLowerCase() === en.toLowerCase())) {
-    toast("المصطلح ده موجود."); return;
+    toast("المصطلح موجود بالفعل"); return;
   }
   if (!navigator.onLine) { toast("محتاج نت عشان أترجم المصطلح."); return; }
   toast("بترجم المصطلح...");
@@ -940,7 +927,7 @@ async function addTermAuto() {
   if (!ar || ar.toLowerCase() === en.toLowerCase()) { toast("معرفتش أترجمه، جرّب تاني."); return; }
   userData.customTerms.unshift({
     id: `custom:${uid()}`, en, ar,
-    category: termCategoryFor(en),
+    category: ($("#add-term-category") ? $("#add-term-category").value : termCategoryFor(en)),
     definition: "", example: "", custom: true
   });
   termState.addOpen = false;
@@ -1383,28 +1370,6 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "new-terms") {
-    const count = countValue("#new-term-count");
-    if (!count) { toast("اختار العدد."); return; }
-    const wanted = $("#new-term-section").value.trim();
-    const category = wanted || (termState.category !== "الكل" ? termState.category : "");
-    const learned = new Set(userData.learnedTermIds);
-    let pool = allTerms().filter((term) => !learned.has(term.id));
-    if (category) {
-      pool = pool.filter((term) =>
-        term.category === category || term.category.includes(category) || category.includes(term.category));
-    }
-    if (!pool.length) { toast("التوليد في السايت الكامل."); return; }
-    const picked = shuffle(pool).slice(0, count);
-    termState.studyIds = picked.map((term) => term.id);
-    termState.category = "الكل";
-    termState.query = "";
-    termState.mode = "list";
-    render();
-    toast(`مصطلحات جديدة: ${picked.length}`);
-    return;
-  }
-  if (action === "toggle-new-terms") { termState.newOpen = !termState.newOpen; render(); return; }
   if (action === "toggle-add-term") { termState.addOpen = !termState.addOpen; render(); return; }
   if (action === "add-term") { addTermAuto(); return; }
   if (action === "delete-term") {
@@ -1675,7 +1640,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=77", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=78", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
