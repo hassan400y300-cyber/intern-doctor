@@ -163,12 +163,29 @@ async function initCloud(username, password, isRegister) {
     }
     cloud.uid = credential.user.uid;
     cloud.username = username;
+    await writeRegistry(username, !!(credential.additionalUserInfo && credential.additionalUserInfo.isNewUser));
     await pullFromCloud();
     await pushToCloud();
   } catch (error) {
     console.warn("Database sync failed:", error);
     syncState = navigator.onLine ? "local" : "offline";
     updateSyncChip();
+  }
+}
+
+async function writeRegistry(username, isNewUser) {
+  // سجل الأسماء بس (registry/{uid}) عشان صفحة الأدمن تعرف مين سجل.
+  // كتابة بس من غير قراءة: قواعد الأمان بتسمح بالقراءة لحساب حسن بس.
+  // لو القواعد لسه ما اتحدثتش، الفشل هنا ما يوقفش تسجيل الدخول.
+  try {
+    const fields = {
+      username,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    if (isNewUser) fields.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+    await cloud.db.collection("registry").doc(cloud.uid).set(fields, { merge: true });
+  } catch (error) {
+    console.warn("Registry write failed:", error);
   }
 }
 
@@ -1757,7 +1774,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=104", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=105", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
