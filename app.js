@@ -280,7 +280,8 @@ function render() {
     sectionCases: renderSectionCases,
     quiz: renderQuiz,
     archive: renderArchive,
-    archiveTest: renderArchiveTest
+    archiveTest: renderArchiveTest,
+    accuracy: renderAccuracy
   };
   const main = (views[view.name] || renderHome)();
   appEl.innerHTML = `
@@ -460,7 +461,7 @@ function renderHome() {
     ["archive", allQuestions().length, "Saved Questions"],
     ["cases", allCases().length, "Clinical Cases"],
     ["archive", attempts.length, "Quizzes Completed"],
-    ["books", `${accuracy}%`, "Accuracy"]
+    ["accuracy", `${accuracy}%`, "Accuracy"]
   ];
   return `
     <section class="hero clickable" data-action="nav" data-view="books">
@@ -774,6 +775,33 @@ function renderArchiveTest() {
       </section>`).join("")}`;
 }
 
+function renderAccuracy() {
+  const attempts = userData.attempts || [];
+  const totalAnswered = attempts.reduce((sum, item) => sum + item.total, 0);
+  const totalCorrect = attempts.reduce((sum, item) => sum + item.correct, 0);
+  const accuracy = totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
+  const angle = -90 + (accuracy / 100) * 180;
+  const color = accuracy >= 75 ? "#22c55e" : accuracy >= 50 ? "#f59e0b" : "#ef4444";
+  return `
+    ${backButton()}
+    <section class="panel" style="text-align:center">
+      <h2>Accuracy</h2>
+      <svg viewBox="0 0 200 120" style="width:100%;max-width:320px">
+        <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#e5e7eb" stroke-width="18" stroke-linecap="round"/>
+        <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="${color}" stroke-width="18" stroke-linecap="round" stroke-dasharray="${accuracy * 2.51} 251"/>
+        <g transform="rotate(${angle} 100 100)"><line x1="100" y1="100" x2="100" y2="38" stroke="#111827" stroke-width="4" stroke-linecap="round"/></g>
+        <circle cx="100" cy="100" r="8" fill="#111827"/>
+        <text x="20" y="118" font-size="12">0%</text>
+        <text x="158" y="118" font-size="12">100%</text>
+      </svg>
+      <div class="stat-num" style="font-size:42px">${accuracy}%</div>
+      <p class="muted">${totalCorrect} / ${totalAnswered} correct</p>
+      ${attempts.length ? attempts.map((test) => `
+        <button class="quiz-option" data-action="open-archive-test" data-id="${test.id}">
+          Quiz ${test.number} — ${escapeHtml(test.sectionTitle || "")} — ${test.correct} / ${test.total}
+        </button>`).join("") : `<p class="muted">No quizzes yet.</p>`}
+    </section>`;
+}
 function renderQuiz() {
   if (!quizState) return renderBooks();
   const { questions, index, answers, finished } = quizState;
@@ -1718,7 +1746,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=95", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=96", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
