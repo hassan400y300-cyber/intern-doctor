@@ -277,13 +277,6 @@
   window.generateSectionCases = function (section, count) {
     const existing = new Set((section.cases || []).map((c) => c.title));
     const bank = bankFor(section.title).cases.filter((c) => !existing.has(c.title));
-    const picked = shuffle(bank).slice(0, count).map((c) => ({ ...c }));
-    if (picked.length < count) {
-      const seen = new Set([...existing, ...picked.map((c) => c.title)]);
-      const extra = [];
-      BANKS.forEach((b) => ((b[1] && b[1].cases) || []).forEach((c) => { if (!seen.has(c.title)) { seen.add(c.title); extra.push({ ...c }); } }));
-      picked.push(...shuffle(extra).slice(0, count - picked.length));
-    }
-    return picked;
+    return shuffle(bank).slice(0, count).map((c) => ({ ...c }));
   };
 })();
