@@ -612,6 +612,13 @@ function renderBooks() {
 function renderBook() {
   const book = findBook(view.bookId);
   if (!book) return renderBooks();
+  const fullSections = autoBookSections(book.title);
+  const have = new Set(book.sections.map((sec) => sec.title));
+  const missing = fullSections.filter((title) => !have.has(title));
+  if (missing.length) {
+    missing.forEach((title) => book.sections.push({ id: uid(), title, summary: "", examPoints: "", questions: [], cases: [] }));
+    saveData();
+  }
   return `
     ${backButton()}
     <section class="panel">
