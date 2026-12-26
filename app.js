@@ -251,8 +251,22 @@ window.addEventListener("popstate", () => {
   if (currentUser && view.name !== "home") goBackPage();
 });
 
+function completeBookSections() {
+  let changed = false;
+  (userData.books || []).forEach((book) => {
+    const have = new Set(book.sections.map((sec) => sec.title));
+    autoBookSections(book.title).forEach((title) => {
+      if (!have.has(title)) {
+        book.sections.push({ id: uid(), title, summary: "", examPoints: "", questions: [], cases: [] });
+        changed = true;
+      }
+    });
+  });
+  if (changed) saveData();
+}
 function render() {
   if (!currentUser) return renderAuth();
+  completeBookSections();
   const views = {
     home: renderHome,
     terms: renderTerms,
