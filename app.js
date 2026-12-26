@@ -861,11 +861,13 @@ async function aiGenerateFromSummary(section, kind) {
   if (!navigator.onLine || !section.summary) return null;
   const prompt = kind === "quiz"
     ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
-    : "From this medical section summary, write the 10 most important famous clinical cases at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
+    : "From this medical section summary, write the 10 most famous clinical cases specific to this section, never repeating any case already used at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
+  const exclude = kind === "cases" && section.cases && section.cases.length
+    ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
   try {
     const r = await fetch("https://text.pollinations.ai/openai", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: prompt }] })
+      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: prompt + exclude }] })
     });
     if (!r.ok) return null;
     const d = await r.json();
@@ -1620,7 +1622,7 @@ document.addEventListener("click", async (event) => {
       toast("بجهز الحالات المرضية...");
       const aiCases = await aiGenerateFromSummary(section, "cases");
       if (aiCases) {
-        aiCases.slice(0, 10 - section.cases.length).forEach((c) => {
+        aiCases.filter((c) => !section.cases.some((old) => old.title === splitArEn(c.title).ar)).slice(0, 10 - section.cases.length).forEach((c) => {
           const t = splitArEn(c.title), st = splitArEn(c.story), d = splitArEn(c.diagnosis), tr = splitArEn(c.treatment);
           section.cases.push({ id: uid(), title: t.ar, titleEn: t.en, story: st.ar, storyEn: st.en, diagnosis: d.ar, diagnosisEn: d.en, treatment: tr.ar, treatmentEn: tr.en });
         });
@@ -1669,7 +1671,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=86", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=87", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
