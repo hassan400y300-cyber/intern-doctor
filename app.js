@@ -277,6 +277,7 @@ function render() {
     book: renderBook,
     section: renderSection,
     cases: renderCases,
+    sectionCases: renderSectionCases,
     quiz: renderQuiz,
     archive: renderArchive,
     archiveTest: renderArchiveTest
@@ -694,6 +695,19 @@ function renderCases() {
     ${shown && shown.length
       ? `<section class="grid cards" style="margin-top:16px">${shown.map((item) => caseCard(item, true)).join("")}</section>`
       : ""}`;
+}
+
+function renderSectionCases() {
+  const { book, section } = findSection(view.bookId, view.sectionId);
+  if (!book || !section) return renderCases();
+  return `
+    ${backButton()}
+    <section class="panel">
+      <h2>${escapeHtml(book.title)}</h2>
+      <h3>${sectionTitleHtml(section.title)}</h3>
+      <p class="muted">${section.cases.length} من الحالات المرضية</p>
+    </section>
+    <section class="grid cards" style="margin-top:16px">${section.cases.map((item) => caseCard(item)).join("")}</section>`;
 }
 
 /* ---------------- الاختبار ---------------- */
@@ -1595,7 +1609,11 @@ document.addEventListener("click", async (event) => {
     pickedCaseIds = null;
     saveData(); render(); toast("اتضافت الحالة."); return;
   }
-  if (action === "show-cases" || action === "open-section-cases") {
+  if (action === "open-section-cases") {
+    navigate("sectionCases", { bookId: el.dataset.book, sectionId: el.dataset.section });
+    return;
+  }
+  if (action === "show-cases") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
     if (section.cases.length < 5) {
@@ -1641,7 +1659,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=84", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=85", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
