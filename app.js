@@ -483,7 +483,7 @@ function renderHome() {
           <h3>${escapeHtml(book.title)}</h3>
           <p>${book.sections.length} قسم</p>
         </article>`).join("")}
-    </section>` : `<section class="card clickable empty" data-action="nav" data-view="books">لسه مفيش كتب. اضغط هنا وضيف أول كتاب.</section>`}
+    </section>` : `<section class="card clickable empty" data-action="nav" data-view="books">لسه مفيش حالات مرضية. اضغط هنا وضيف أول كتاب.</section>`}
     <div class="section-head" data-action="nav" data-view="terms"><h2>المصطلحات الطبية</h2><span>افتح المصطلحات</span></div>
     <section class="grid cards">
       <article class="card clickable" data-action="nav" data-view="terms">
@@ -682,14 +682,14 @@ function renderCases() {
     ${backButton()}
     <section class="panel">
       <h2>الحالات المرضية</h2>
-      ${userData.books.length ? userData.books.map((book) => `
+      ${userData.books.some((book) => book.sections.some((section) => section.cases.length)) ? userData.books.filter((book) => book.sections.some((section) => section.cases.length)).map((book) => `
         <div style="margin-top:16px">
           <h3>${escapeHtml(book.title)}</h3>
-          ${book.sections.map((section) => `
+          ${book.sections.filter((section) => section.cases.length).map((section) => `
             <button class="quiz-option" data-action="open-section-cases" data-book="${book.id}" data-section="${section.id}">
               ${sectionTitleHtml(section.title)} — ${section.cases.length} من الحالات المرضية
             </button>`).join("")}
-        </div>`).join("") : `<p class="muted">لسه مفيش كتب.</p>`}
+        </div>`).join("") : `<p class="muted">لسه مفيش حالات مرضية.</p>`}
     </section>
     ${shown && shown.length
       ? `<section class="grid cards" style="margin-top:16px">${shown.map((item) => caseCard(item, true)).join("")}</section>`
@@ -1641,7 +1641,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=83", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=84", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
