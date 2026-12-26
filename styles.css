@@ -346,3 +346,5 @@ input:focus, textarea:focus, select:focus { border-color: var(--mint); box-shado
   .tag { background: rgba(46,196,166,.16); color: #9fe3d4; }
   .chip { background: rgba(18,48,58,.82); color: var(--muted); }
 }
+
+.hero-actions { display: flex; flex-direction: row; direction: ltr; }
