@@ -861,6 +861,29 @@ function termCategoryFor(en) {
   if (t.startsWith("-") || t.endsWith("-")) return "بادئات و لواحق";
   return "مصطلحاتي";
 }
+async function aiGenerateFromSummary(section, kind) {
+  if (!navigator.onLine || !section.summary) return null;
+  const prompt = kind === "quiz"
+    ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
+    : "From this medical section summary, write the 5 most important famous clinical cases. Arabic first line, English second line. Return ONLY a JSON array of 5 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
+  try {
+    const r = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: prompt }] })
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+    const match = String(text).match(/\[[\s\S]*\]/);
+    if (!match) return null;
+    const arr = JSON.parse(match[0]);
+    return Array.isArray(arr) && arr.length ? arr : null;
+  } catch { return null; }
+}
+function splitArEn(value) {
+  const parts = String(value || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  return { ar: parts[0] || "", en: parts.slice(1).join(" ") };
+}
 async function translateArEn(text) {
   if (!text || !navigator.onLine) return "";
   try {
@@ -1304,7 +1327,7 @@ function generateSectionSummary(book, section) {
   });
 }
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
   const el = event.target.closest("[data-action]");
   if (!el) return;
   const action = el.dataset.action;
@@ -1541,7 +1564,15 @@ document.addEventListener("click", (event) => {
     const count = 20;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
-    const generated = window.generateSectionQuestions(section, count, usedTexts);
+    toast("بجهز الاختبار من الملخص...");
+    const aiQuestions = await aiGenerateFromSummary(section, "quiz");
+    const generated = aiQuestions
+      ? aiQuestions.slice(0, count).map((q) => {
+          const t = splitArEn(q.text); const e = splitArEn(q.explanation);
+          const opts = (q.options || []).map(splitArEn);
+          return { text: t.ar, textEn: t.en, options: opts.map((o) => o.ar), optionsEn: opts.map((o) => o.en), answer: q.answer || 0, explanation: e.ar, explanationEn: e.en };
+        }).filter((q) => q.text && q.options.length === 4)
+      : window.generateSectionQuestions(section, count, usedTexts);
     const questions = generated.map((q) => ({ id: uid(), ...q }));
     if (!questions.length) { toast("مفيش أسئلة جديدة متاحة."); return; }
     if (questions.length < count) toast(`اتولد ${questions.length} سؤال.`);
@@ -1649,7 +1680,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=67", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=68", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
