@@ -798,26 +798,28 @@ function renderQuiz() {
           ${question.explanation ? `<div class="details-box"><strong>الشرح:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
         </section>`).join("")}`;
   }
-  const question = questions[index];
-  const chosen = answers[index];
+  const answered = answers.filter((a) => a !== null && a !== undefined).length;
   return `
     ${backButton()}
     <section class="panel">
       <div class="form-row" style="justify-content:space-between">
-        <strong>سؤال ${index + 1} من ${questions.length}</strong>
+        <strong>${questions.length} سؤال</strong>
         <span class="muted">${escapeHtml(quizState.sectionTitle)}</span>
       </div>
-      <div class="progress"><div style="width:${((index + 1) / questions.length) * 100}%"></div></div>
-      <h2 style="line-height:1.8">${escapeHtml(question.text)}</h2>
-      ${question.options.map((option, optionIndex) => {
-        const cls = chosen === optionIndex ? "chosen" : "";
-        return `<button class="quiz-option ${cls}" data-action="answer" data-index="${optionIndex}">
-          ${optionIndex + 1}. ${escapeHtml(option)}</button>`;
-      }).join("")}
-      ${chosen !== null ? `
-        <button class="btn block" style="margin-top:16px" data-action="next-question">
-          ${index + 1 === questions.length ? "شوف النتيجة" : "السؤال التالي"}</button>` : ""}
-    </section>`;
+      <div class="progress"><div style="width:${(answered / questions.length) * 100}%"></div></div>
+      <p class="muted">جاوبت ${answered} من ${questions.length}</p>
+    </section>
+    ${questions.map((question, qi) => `
+      <section class="panel" style="margin-top:16px">
+        <strong>سؤال ${qi + 1} من ${questions.length}</strong>
+        <h2 style="line-height:1.8">${escapeHtml(question.text)}</h2>
+        ${question.options.map((option, optionIndex) => {
+          const cls = answers[qi] === optionIndex ? "chosen" : "";
+          return `<button class="quiz-option ${cls}" data-action="answer" data-q="${qi}" data-index="${optionIndex}">
+            ${optionIndex + 1}. ${escapeHtml(option)}</button>`;
+        }).join("")}
+      </section>`).join("")}
+    <button class="btn block" style="margin-top:16px" data-action="finish-quiz">شوف النتيجة</button>`;
 }
 
 /* ---------------- الأفعال ---------------- */
@@ -1449,7 +1451,7 @@ document.addEventListener("click", (event) => {
   if (action === "open-archive-test") { navigate("archiveTest", { testId: el.dataset.id }); return; }
   if (action === "start-quiz") {
     const { section } = findSection(el.dataset.book, el.dataset.section);
-    const count = 10;
+    const count = 20;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
     const generated = window.generateSectionQuestions(section, count, usedTexts);
@@ -1465,8 +1467,20 @@ document.addEventListener("click", (event) => {
   }
   if (action === "answer") {
     if (!quizState) return;
-    quizState.answers[quizState.index] = parseInt(el.dataset.index, 10);
+    quizState.answers[parseInt(el.dataset.q || quizState.index, 10)] = parseInt(el.dataset.index, 10);
     render(); return;
+  }
+  if (action === "finish-quiz") {
+    if (!quizState) return;
+    quizState.finished = true;
+    const correct = quizState.answers.filter((answer, i) => answer === quizState.questions[i].answer).length;
+    const number = (userData.attempts || []).reduce((max, item) => Math.max(max, item.number || 0), 0) + 1;
+    userData.attempts.unshift({
+      id: uid(), number, date: Date.now(), total: quizState.questions.length, correct,
+      bookId: quizState.bookId, sectionId: quizState.sectionId, sectionTitle: quizState.sectionTitle,
+      questions: quizState.questions, answers: quizState.answers
+    });
+    saveData(); render(); return;
   }
   if (action === "next-question") {
     if (!quizState) return;
@@ -1536,7 +1550,7 @@ document.addEventListener("click", (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=39", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=40", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
