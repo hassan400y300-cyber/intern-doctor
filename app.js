@@ -222,7 +222,7 @@ function updateSyncChip() {
   if (!chip) return;
   const isOnline = navigator.onLine;
   chip.className = "chip" + (isOnline ? " synced" : "");
-  chip.innerHTML = `<span class="dot"></span>${isOnline ? "online" : "offline"}`;
+  chip.innerHTML = `<span class="dot"></span>`;
 }
 
 window.addEventListener("online", () => {
@@ -1701,7 +1701,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=93", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=94", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

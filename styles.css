@@ -296,3 +296,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--hero); }
 .tabs { background: var(--surface-2); padding: 4px; border-radius: 14px; }
 .tab-btn { border: 0; background: transparent; color: var(--muted); }
 .tab-btn.active { background: var(--surface); color: var(--text); border-color: transparent; }
+
+.chip .dot { width: 12px; height: 12px; animation: dotBlink 1.2s ease-in-out infinite; }
+.chip.synced .dot { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.chip:not(.synced) .dot { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+@keyframes dotBlink { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
