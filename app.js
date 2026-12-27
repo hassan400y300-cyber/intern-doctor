@@ -937,17 +937,32 @@ function termCategoryFor(en) {
   if (t.startsWith("-") || t.endsWith("-")) return "Prefixes and Suffixes";
   return "My Terms";
 }
+async function aiText(prompt) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "openai-fast", messages: [{ role: "user", content: prompt }] })
+      });
+      if (r.ok) {
+        const d = await r.json();
+        const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+        if (text) return text;
+      }
+    } catch {}
+    await new Promise((res) => setTimeout(res, 4000 * (attempt + 1)));
+  }
+  try {
+    const r = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt.slice(0, 6000)) + "?model=openai-fast");
+    if (r.ok) { const text = await r.text(); if (text) return text; }
+  } catch {}
+  return "";
+}
 async function aiGenerateLongSummary(book, section) {
   if (!navigator.onLine) return null;
   const prompt = "Write a very long, comprehensive, detailed study summary covering at least 80% of this section from the book \"" + book.title + "\", section: " + section.title + ". Mix Arabic and English within each point (Arabic explanation with English medical terms, then English line). Use many numbered points (at least 25), covering definitions, anatomy/physiology, mechanisms, diseases, symptoms, signs, investigations, differential diagnosis, treatment, complications, and exam pearls. End with Key Points section. Return plain text only.";
   try {
-    const r = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: prompt }] })
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
-    const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+    const text = await aiText(prompt);
     return text && text.length > 2000 ? text : null;
   } catch { return null; }
 }
@@ -959,13 +974,7 @@ async function aiGenerateFromSummary(section, kind) {
   const exclude = kind === "cases" && section.cases && section.cases.length
     ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
   try {
-    const r = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: prompt + exclude }] })
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
-    const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+    const text = await aiText(prompt + exclude);
     const match = String(text).match(/\[[\s\S]*\]/);
     if (!match) return null;
     const arr = JSON.parse(match[0]);
@@ -1097,13 +1106,7 @@ function sectionTitleHtml(title) {
 async function aiBookSections(title) {
   if (!navigator.onLine) return null;
   try {
-    const r = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: "List the main sections/chapters of the medical book \"" + title + "\" according to its table of contents. Main sections only, one per organ/system/topic, not subsections. Return ONLY a JSON array of Arabic section names, e.g. [\"القلب و الأوعية\",\"الجهاز التنفسي\"]. No other text." }] })
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
-    const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+    const text = await aiText("List the main sections/chapters of the medical book \"" + title + "\" according to its table of contents. Main sections only, one per organ/system/topic, not subsections. Return ONLY a JSON array of Arabic section names, e.g. [\"القلب و الأوعية\",\"الجهاز التنفسي\"]. No other text.");
     const match = text.match(/\[[\s\S]*\]/);
     if (!match) return null;
     const arr = JSON.parse(match[0]).filter((x) => typeof x === "string" && x.trim());
@@ -1791,7 +1794,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=106", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=107", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
