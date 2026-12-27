@@ -1094,6 +1094,22 @@ function sectionTitleHtml(title) {
   const en = SECTION_EN[title];
   return escapeHtml(title) + (en ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(en)}</span>` : "");
 }
+async function aiBookSections(title) {
+  if (!navigator.onLine) return null;
+  try {
+    const r = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "openai", messages: [{ role: "user", content: "List the main sections/chapters of the medical book \"" + title + "\" according to its table of contents. Main sections only, one per organ/system/topic, not subsections. Return ONLY a JSON array of Arabic section names, e.g. [\"القلب و الأوعية\",\"الجهاز التنفسي\"]. No other text." }] })
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
+    const match = text.match(/\[[\s\S]*\]/);
+    if (!match) return null;
+    const arr = JSON.parse(match[0]).filter((x) => typeof x === "string" && x.trim());
+    return arr.length >= 3 ? arr : null;
+  } catch { return null; }
+}
 function autoBookSections(title) {
   const t = title.toLowerCase();
   const templates = [
@@ -1493,7 +1509,8 @@ document.addEventListener("click", async (event) => {
   if (action === "add-book") {
     const title = $("#book-title").value.trim();
     if (!title) { toast("Enter the book name."); return; }
-    const sectionTitles = autoBookSections(title);
+    toast("Dividing the book...");
+    const sectionTitles = (await aiBookSections(title)) || autoBookSections(title);
     userData.books.unshift({
       id: uid(), title,
       sectionsVersion: 2,
@@ -1774,7 +1791,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=105", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=106", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
