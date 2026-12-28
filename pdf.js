@@ -67,10 +67,16 @@
         ctx.font = "bold 40px Arial, sans-serif";
         ctx.fillText("MedLattice", W / 2, 92);
         ctx.direction = "rtl";
-        ctx.font = "bold 56px Arial, sans-serif";
+        ctx.font = "bold 50px Arial, sans-serif";
         const titleLines = wrapLines(ctx, section.title, W - margin * 2);
-        let ty = 178;
-        for (const line of titleLines.slice(0, 2)) { ctx.fillText(line, W / 2, ty); ty += 70; }
+        let ty = 162;
+        for (const line of titleLines.slice(0, 2)) { ctx.fillText(line, W / 2, ty); ty += 60; }
+        if (section.titleEn) {
+          ctx.direction = "ltr";
+          ctx.font = "32px Arial, sans-serif";
+          ctx.fillText(section.titleEn, W / 2, ty + 2);
+          ctx.direction = "rtl";
+        }
         ctx.font = "34px Arial, sans-serif";
         ctx.fillStyle = "rgba(255,255,255,.9)";
         ctx.fillText(book.title, W / 2, 312);

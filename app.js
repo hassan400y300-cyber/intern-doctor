@@ -646,7 +646,7 @@ function renderBook() {
       ${book.sections.map((section, index) => `
         <article class="card clickable" data-action="open-section" data-book="${book.id}" data-section="${section.id}">
           <span class="tag">Section ${index + 1}</span>
-          <h3 style="margin-top:10px">${sectionTitleHtml(section.title)}</h3>
+          <h3 style="margin-top:10px">${sectionTitleHtml(section.title, section.titleEn)}</h3>
           <p>${section.questions.length} Questions · ${section.cases.length} Cases</p>
           <div class="form-row" style="margin-top:14px">
           </div>
@@ -691,7 +691,7 @@ function renderSection() {
     ${backButton()}
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
-      <h2 style="margin-top:10px">${sectionTitleHtml(section.title)}</h2>
+      <h2 style="margin-top:10px">${sectionTitleHtml(section.title, section.titleEn)}</h2>
       <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
       <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
         <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">Start Quiz</button>
@@ -714,7 +714,7 @@ function renderCases() {
           <h3>${escapeHtml(book.title)}</h3>
           ${book.sections.filter((section) => section.cases.length).map((section) => `
             <button class="quiz-option" data-action="open-section-cases" data-book="${book.id}" data-section="${section.id}">
-              ${sectionTitleHtml(section.title)} — ${section.cases.length} Clinical Cases
+              ${sectionTitleHtml(section.title, section.titleEn)} — ${section.cases.length} Clinical Cases
             </button>`).join("")}
         </div>`).join("") : `<p class="muted">No clinical cases yet.</p>`}
     </section>
@@ -730,7 +730,7 @@ function renderSectionCases() {
     ${backButton()}
     <section class="panel">
       <h2>${escapeHtml(book.title)}</h2>
-      <h3>${sectionTitleHtml(section.title)}</h3>
+      <h3>${sectionTitleHtml(section.title, section.titleEn)}</h3>
       <p class="muted">${section.cases.length} Clinical Cases</p>
     </section>
     <section class="grid cards" style="margin-top:16px">${section.cases.map((item) => caseCard(item)).join("")}</section>`;
@@ -1099,18 +1099,28 @@ const SECTION_EN = {
   "مقدمة": "Introduction", "العضلات و العظام": "Muscles and Bones", "العيون و الأنف و الأذن و الحنجرة": "Eyes and ENT",
   "الجراحة و الطوارئ": "Surgery and Emergency", "الروماتيزم": "Rheumatology", "التغذية و الوراثة": "Nutrition and Genetics"
 };
-function sectionTitleHtml(title) {
-  const en = SECTION_EN[title];
+function sectionTitleHtml(title, titleEn) {
+  const en = titleEn || SECTION_EN[title];
   return escapeHtml(title) + (en ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(en)}</span>` : "");
 }
 async function aiBookSections(title) {
   if (!navigator.onLine) return null;
   try {
-    const text = await aiText("List the main sections/chapters of the medical book \"" + title + "\" according to its table of contents. Main sections only, one per organ/system/topic, not subsections. Return ONLY a JSON array of Arabic section names, e.g. [\"القلب و الأوعية\",\"الجهاز التنفسي\"]. No other text.");
+    const text = await aiText("List the main sections/chapters of the medical book \"" + title + "\" according to its table of contents. Main sections only, one per organ/system/topic, not subsections and no fixed number of sections. Return ONLY a JSON array of objects with the Arabic section name and its English name, e.g. [{\"ar\":\"القلب و الأوعية\",\"en\":\"Cardiology\"}]. No other text.");
     const match = text.match(/\[[\s\S]*\]/);
     if (!match) return null;
-    const arr = JSON.parse(match[0]).filter((x) => typeof x === "string" && x.trim());
-    return arr.length >= 3 ? arr : null;
+    const seen = new Set();
+    const sections = [];
+    for (const item of JSON.parse(match[0])) {
+      let ar = typeof item === "string" ? item.trim() : String(item && item.ar || "").trim();
+      let en = typeof item === "string" ? "" : String(item && item.en || "").trim();
+      if (ar && en && !/[\u0600-\u06FF]/.test(ar) && /[\u0600-\u06FF]/.test(en)) [ar, en] = [en, ar];
+      if (!ar || seen.has(ar)) continue;
+      seen.add(ar);
+      if (!en) en = SECTION_EN[ar] || await translateArEn(ar);
+      sections.push({ ar, en });
+    }
+    return sections.length >= 3 && sections.every((section) => section.en) ? sections : null;
   } catch { return null; }
 }
 function autoBookSections(title) {
@@ -1130,10 +1140,7 @@ function autoBookSections(title) {
     [/obstetric|gynecol|نساء|توليد/, ["الحمل الطبيعي و رعايته", "الولادة", "مضاعفات الحمل", "أمراض النساء", "الأورام النسائية", "العقم و الخصوبة و تنظيم الأسرة"]]
   ];
   for (const [pattern, sections] of templates) if (pattern.test(t)) return sections;
-  return ["مقدمة", "القلب و الأوعية", "الجهاز التنفسي", "الجهاز الهضمي و الكبد", "الكلى و المسالك",
-    "الغدد و السكري", "الدم و المناعة", "الجهاز العصبي", "العضلات و العظام", "الأمراض المعدية",
-    "الجلدية", "العيون و الأنف و الأذن و الحنجرة", "الأطفال", "النساء و التوليد", "الجراحة و الطوارئ",
-    "الأورام", "الروماتيزم", "الطب النفسي", "التغذية و الوراثة", "الصحة العامة"];
+  return null;
 }
 
 
@@ -1512,16 +1519,21 @@ document.addEventListener("click", async (event) => {
   if (action === "add-book") {
     const title = $("#book-title").value.trim();
     if (!title) { toast("Enter the book name."); return; }
+    const existing = userData.books.find((book) => book.title.trim().toLowerCase() === title.toLowerCase());
+    if (existing) { navigate("book", { bookId: existing.id }); toast("This book already exists."); return; }
     toast("Dividing the book...");
-    const sectionTitles = (await aiBookSections(title)) || autoBookSections(title);
+    const divided = (await aiBookSections(title)) || autoBookSections(title);
+    if (!divided) { toast("Could not divide this book now. Try again."); return; }
+    const sections = divided.map((section) => typeof section === "string"
+      ? { ar: section, en: SECTION_EN[section] || "" } : section);
     userData.books.unshift({
       id: uid(), title,
       sectionsVersion: 2,
-      sections: sectionTitles.map((sectionTitle) => ({
-        id: uid(), title: sectionTitle, summary: "", examPoints: "", questions: [], cases: []
+      sections: sections.map((section) => ({
+        id: uid(), title: section.ar, titleEn: section.en, summary: "", examPoints: "", questions: [], cases: []
       }))
     });
-    saveData(); render(); toast(`Book divided into ${sectionTitles.length} sections.`); return;
+    saveData(); render(); toast(`Book divided into ${sections.length} sections.`); return;
   }
   if (action === "delete-book") {
     event.stopPropagation();
@@ -1565,12 +1577,13 @@ document.addEventListener("click", async (event) => {
       if (!choice && event.target !== overlay) return;
       overlay.remove();
       if (!choice || choice === "cancel") return;
-      const blob = window.makeSummaryPdf(book, section);
+      const pdfSection = { ...section, titleEn: section.titleEn || SECTION_EN[section.title] || "" };
+      const blob = window.makeSummaryPdf(book, pdfSection);
       const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
       if (choice === "view") {
         const holder = document.querySelector("#pdf-viewer");
         if (holder) {
-          const images = window.summaryPdfPageImages(book, section);
+          const images = window.summaryPdfPageImages(book, pdfSection);
           holder.innerHTML = `<section class="panel" style="margin-top:16px;padding:8px">
             <button class="btn block ghost" data-close-viewer>Close</button>
             ${images.map((src) => `<img src="${src}" alt="PDF" style="width:100%;display:block;margin-top:8px;border-radius:8px">`).join("")}
@@ -1794,7 +1807,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=107", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=108", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
