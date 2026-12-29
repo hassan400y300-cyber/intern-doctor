@@ -388,13 +388,8 @@ function completeBookSections() {
   (userData.books || []).forEach((book) => {
     (book.sections || []).forEach((sec) => { if (sec.title === "الجلد") sec.title = "الجلدية"; });
     if (book.sectionsVersion === 2) return;
-    const titles = autoBookSections(book.title);
-    if (!titles || !titles.length) { book.sectionsVersion = 2; changed = true; return; }
-    const old = book.sections || [];
-    book.sections = titles.map((title) => {
-      const kept = old.find((sec) => sec.title === title);
-      return kept || { id: uid(), title, summary: "", examPoints: "", questions: [], cases: [] };
-    });
+    // Never redivide an existing book with a general template: sections
+    // belong to that book itself (real TOC or its own AI division).
     book.sectionsVersion = 2;
     changed = true;
   });
@@ -1843,10 +1838,137 @@ function sectionTitleHtml(title, titleEn) {
   const en = titleEn || SECTION_EN[title];
   return escapeHtml(title) + (en ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(en)}</span>` : "");
 }
+
+/* Real table of contents from free sources, before any AI division.
+   Each book is divided by its OWN contents: pharmacy, specialty and
+   human-medicine books each keep their own division. No general
+   template is ever applied. Sources that fail or have no TOC simply
+   return null and the next source (then AI) is tried. */
+function cleanTocTitles(titles) {
+  const skip = /^(preface|foreword|contents|table of contents|index|references|bibliography|acknowledg\w*|about the authors?|copyright|dedication|glossary|answer key|list of (figures|tables|abbreviations))$/i;
+  const seen = new Set(); const out = [];
+  for (let t of titles || []) {
+    t = String(t && t.title ? t.title : t || "").replace(/\s+/g, " ").trim()
+      .replace(/^(chapter|part|unit|section)\s+\d+\s*[:.\-]?\s*/i, "")
+      .replace(/^\d+\s*[.)]\s*/, "").replace(/\s+\d+$/, "").trim();
+    if (!t || t.length < 3 || t.length > 90 || skip.test(t)) continue;
+    const key = t.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key); out.push(t);
+    if (out.length >= 60) break;
+  }
+  return out.length >= 3 ? out : null;
+}
+async function tocToSections(titles, kind) {
+  const clean = cleanTocTitles(titles);
+  if (!clean) return null;
+  const sections = new Array(clean.length);
+  let next = 0;
+  async function worker() {
+    while (next < clean.length) {
+      const i = next++; const en = clean[i];
+      const ar = /[\u0600-\u06FF]/.test(en) ? en : (await translateEnAr(en)) || en;
+      sections[i] = { ar, en: /[\u0600-\u06FF]/.test(en) ? (SECTION_EN[en] || en) : en };
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, clean.length) }, worker));
+  return { sections, kind };
+}
+async function openstaxToc(title) {
+  const t = title.toLowerCase();
+  const match = OPENSTAX_BOOKS.find((ob) =>
+    t.includes(ob.slug.replace(/-/g, " ")) ||
+    (ob.slug === "anatomy-and-physiology" && /anatomy|physiology/.test(t)) ||
+    (ob.slug === "microbiology" && /microbiology/.test(t)));
+  if (!match) return null;
+  try {
+    if (!openstaxCollections[match.repo]) {
+      openstaxCollections[match.repo] = fetchWithTimeout("https://raw.githubusercontent.com/openstax/" + match.repo + "/main/collections/" + match.collection + ".collection.xml")
+        .then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    }
+    const xml = await openstaxCollections[match.repo];
+    if (!xml) return null;
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    // Collection XML is namespaced (col:subcollection, md:title), so
+    // plain querySelector("title") would not match; use local names.
+    const titleOf = (el) => { const n = el.getElementsByTagNameNS("*", "title")[0]; return n ? n.textContent.trim() : ""; };
+    // Top-level subcollections are the book's own units/main sections.
+    const root = doc.getElementsByTagNameNS("*", "content")[0];
+    let titles = root ? [...root.children].filter((el) => el.localName === "subcollection").map(titleOf) : [];
+    if (cleanTocTitles(titles) && titles.length <= 30) return tocToSections(titles, "toc-openstax");
+    // Otherwise the chapter titles themselves.
+    titles = [...doc.getElementsByTagNameNS("*", "subcollection")].map(titleOf)
+      .filter((x) => x && x.toLowerCase() !== match.title.toLowerCase());
+    return tocToSections(titles, "toc-openstax");
+  } catch { return null; }
+}
+async function ncbiToc(ncbi) {
+  if (!ncbi || !ncbi.sourceTitle) return null;
+  try {
+    const q = encodeURIComponent('"' + ncbi.sourceTitle + '"[Book]');
+    const r = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + q + "&retmode=json&retmax=100");
+    if (!r.ok) return null;
+    const res = (await r.json()).esearchresult || {};
+    const ids = res.idlist || [];
+    // A database-style book (e.g. StatPearls, 100k+ chapters) has no
+    // usable main-section TOC; do not turn chapters into sections.
+    if (!ids.length || Number(res.count || 0) > 200) return null;
+    const r2 = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
+    if (!r2.ok) return null;
+    const result = (await r2.json()).result || {};
+    const items = ids.map((id) => result[id]).filter((x) => x && x.title && x.rtype !== "book");
+    const sections = items.filter((x) => x.rtype === "section").map((x) => x.title);
+    return tocToSections(sections.length >= 3 ? sections : items.map((x) => x.title), "toc-ncbi");
+  } catch { return null; }
+}
+async function openLibraryToc(title) {
+  try {
+    const r = await fetchWithTimeout("https://openlibrary.org/search.json?title=" + encodeURIComponent(title) + "&limit=5&fields=title,edition_key");
+    if (!r.ok) return null;
+    const docs = ((await r.json()).docs || []).filter((d) =>
+      d.title && d.title.toLowerCase().replace(/[^a-z0-9 ]/g, "").includes(title.toLowerCase().replace(/[^a-z0-9 ]/g, "").slice(0, 24)));
+    const keys = [...new Set(docs.flatMap((d) => d.edition_key || []))].slice(0, 8);
+    for (const key of keys) {
+      const re = await fetchWithTimeout("https://openlibrary.org/books/" + key + ".json");
+      if (!re.ok) continue;
+      const toc = (await re.json()).table_of_contents;
+      if (Array.isArray(toc) && toc.length) {
+        const top = toc.filter((x) => !x.level || x.level <= 1).map((x) => x.title);
+        const got = await tocToSections(top.length >= 3 ? top : toc.map((x) => x.title), "toc-openlibrary");
+        if (got) return got;
+      }
+    }
+    return null;
+  } catch { return null; }
+}
+async function googleBooksToc(title) {
+  try {
+    const r = await fetchWithTimeout("https://www.googleapis.com/books/v1/volumes?q=" +
+      encodeURIComponent('intitle:"' + title + '"') + "&maxResults=5");
+    if (!r.ok) return null; // 429 quota is common without a key
+    for (const item of (await r.json()).items || []) {
+      const toc = item.volumeInfo && item.volumeInfo.tableOfContents;
+      const titles = Array.isArray(toc) ? toc : (typeof toc === "string" ? toc.split(/\n|;/) : []);
+      const got = await tocToSections(titles, "toc-googlebooks");
+      if (got) return got;
+    }
+    return null;
+  } catch { return null; }
+}
+async function realBookToc(title, ncbiPromise) {
+  if (!navigator.onLine) return null;
+  const [openstax, openLibrary, google, ncbi] = await Promise.all([
+    withDeadline(openstaxToc(title), 10000),
+    withDeadline(openLibraryToc(title), 12000),
+    withDeadline(googleBooksToc(title), 8000),
+    withDeadline((async () => ncbiToc(await ncbiPromise))(), 12000)
+  ]);
+  return openstax || ncbi || openLibrary || google || null;
+}
 async function aiBookSections(title) {
   if (!navigator.onLine) return null;
   try {
-    const text = await aiText("List the main sections/chapters of the medical book \"" + title + "\" according to its table of contents. Main sections only, one per organ/system/topic, not subsections and no fixed number of sections. Return ONLY a JSON array of objects with the Arabic section name and its English name, e.g. [{\"ar\":\"القلب و الأوعية\",\"en\":\"Cardiology\"}]. No other text.");
+    const text = await aiText("List the main sections of the specific book \"" + title + "\" according to that book's OWN table of contents and its own field. First identify the book's field from its title (for example pharmacy, human medicine, dentistry, nursing, veterinary, or a specialty such as cardiology or pharmacology) and divide it the way THAT book is divided. Pharmacy books are divided differently from human-medicine books, and specialty books follow their specialty: do NOT apply a general medical division (organ/system sections) unless this book itself is divided that way. Main sections only, not subsections, no fixed number of sections, and do not invent generic sections that are not in this book. Return ONLY a JSON array of objects with the Arabic section name and its English name, e.g. [{\"ar\":\"القلب و الأوعية\",\"en\":\"Cardiology\"}]. No other text.");
     const match = text.match(/\[[\s\S]*\]/);
     if (!match) return null;
     const seen = new Set();
@@ -1862,25 +1984,6 @@ async function aiBookSections(title) {
     }
     return sections.length >= 3 && sections.every((section) => section.en) ? sections : null;
   } catch { return null; }
-}
-function autoBookSections(title) {
-  const t = title.toLowerCase();
-  const templates = [
-    [/oxford handbook of clinical medicine|oxford.*clinical medicine|clinical medicine|طب سريري/, ["الطريقة السريرية", "القلب و الأوعية", "الجهاز التنفسي", "الجهاز الهضمي", "الكبد", "الكلى و المسالك", "الغدد و السكري", "الجهاز العصبي", "الأمراض المعدية", "الدم", "الأورام و الطب التلطيفي", "الروماتيزم و المناعة", "الجلدية", "الطب النفسي", "العيون", "الأنف و الأذن و الحنجرة", "طب المسنين", "الطوارئ و العناية المركزة", "الجراحة", "النساء و التوليد", "الأطفال", "التغذية و الأدوية"]],
-    [/guyton|physiology|وظائف الأعضاء|فسيولوجي/, ["الخلية و النقل عبر الغشاء", "العضلات", "القلب و الأوعية", "الكلى و سوائل الجسم", "الدم و المناعة", "الجهاز التنفسي", "الجهاز الهضمي", "الاستقلاب و التغذية", "الغدد الصماء", "الجهاز التناسلي", "الجهاز العصبي", "الحواس الخاصة", "فسيولوجيا الرياضة و الطيران"]],
-    [/harrison|internal medicine|باطنة/, ["مقدمة و طب وقائي", "الأمراض المعدية", "القلب و الأوعية", "الجهاز التنفسي", "الكلى و المسالك", "الجهاز الهضمي و الكبد", "الغدد و السكري", "الدم و الأورام", "الروماتيزم و المناعة", "الجهاز العصبي", "الجلد و الحساسية", "الطوارئ و العناية المركزة"]],
-    [/robbins|pathology|باثولوجي/, ["إصابة الخلية و الالتهاب و الإصلاح", "اضطرابات الدورة الدموية", "الوراثة و المناعة", "الأورام", "الأمراض المعدية", "القلب و الأوعية", "الدم", "الجهاز التنفسي", "الجهاز الهضمي و الكبد و البنكرياس", "الكلى و المسالك", "الجهاز التناسلي و الثدي", "الغدد الصماء", "الجلد و العظام و العضلات", "الجهاز العصبي و العين"]],
-    [/netter|anatomy|تشريح/, ["الرأس و الرقبة", "الظهر و العمود الفقري", "الصدر", "البطن", "الحوض و العجان", "الطرف العلوي", "الطرف السفلي"]],
-    [/katzung|pharmacology|فارماكولوجي|أدوية/, ["مبادئ علم الأدوية", "الجهاز العصبي الذاتي", "القلب و الأوعية و الكلى", "الجهاز العصبي المركزي", "الهرمونات و السكري", "مضادات الميكروبات", "أدوية السرطان و المناعة", "الجهاز الهضمي و التنفسي و الدم", "السموم"]],
-    [/first aid/, ["الكيمياء الحيوية", "المناعة", "الميكروبيولوجي", "الباثولوجي", "الفارماكولوجي", "الصحة العامة", "القلب و الأوعية", "الغدد الصماء", "الجهاز الهضمي", "الدم و الأورام", "الجهاز العضلي الهيكلي", "الجهاز العصبي و الطب النفسي", "الكلى", "الجهاز التناسلي", "الجهاز التنفسي"]],
-    [/biochem|كيمياء حيوية/, ["الأحماض الأمينية و البروتينات", "الإنزيمات", "الكربوهيدرات", "الدهون", "الأحماض النووية و تصنيع البروتين", "الفيتامينات و الهرمونات", "التغذية و البيولوجيا الجزيئية"]],
-    [/microbiology|ميكروبيولوجي|بكتيريا/, ["البكتيريا", "الفيروسات", "الفطريات", "الطفيليات", "المناعة", "مضادات الميكروبات و التطعيمات"]],
-    [/surgery|جراحة/, ["مبادئ الجراحة و السوائل و الصدمة", "الجروح و العدوى و الحروق", "الرأس و الرقبة و الثدي و الغدد", "الصدر و القلب و الأوعية", "البطن و الجهاز الهضمي", "الكبد و المرارة و البنكرياس", "المسالك و الأطفال", "الإصابات و الطوارئ", "الأورام و زراعة الأعضاء"]],
-    [/pediatric|أطفال/, ["النمو و التطور و التغذية", "حديثي الولادة", "الأمراض المعدية و التطعيمات", "الجهاز التنفسي و القلب", "الجهاز الهضمي و الكلى", "الجهاز العصبي", "الدم و الغدد", "المناعة و الحساسية", "الوراثة و الطوارئ"]],
-    [/obstetric|gynecol|نساء|توليد/, ["الحمل الطبيعي و رعايته", "الولادة", "مضاعفات الحمل", "أمراض النساء", "الأورام النسائية", "العقم و الخصوبة و تنظيم الأسرة"]]
-  ];
-  for (const [pattern, sections] of templates) if (pattern.test(t)) return sections;
-  return null;
 }
 
 
@@ -2477,14 +2580,17 @@ document.addEventListener("click", async (event) => {
     const existing = userData.books.find((book) => book.title.trim().toLowerCase() === title.toLowerCase());
     if (existing) { navigate("book", { bookId: existing.id }); toast("This book already exists."); return; }
     toast("Preparing the book...");
-    const ncbi = await ncbiSearchBook(title);
+    const ncbiPromise = ncbiSearchBook(title);
+    const toc = await realBookToc(title, ncbiPromise);
+    const ncbi = await ncbiPromise;
     toast("Dividing the book...");
-    const divided = (await aiBookSections(ncbi ? ncbi.sourceTitle : title)) || autoBookSections(title);
+    const divided = toc ? toc.sections : await aiBookSections(ncbi ? ncbi.sourceTitle : title);
+    const divisionSource = toc ? toc.kind : "ai";
     if (!divided) { toast(aiQuotaActive() ? aiQuotaMessage() : "Could not divide this book now. Try again."); return; }
     const sections = divided.map((section) => typeof section === "string"
       ? { ar: section, en: SECTION_EN[section] || "" } : section);
     userData.books.unshift({
-      id: uid(), title, ncbi: ncbi || undefined,
+      id: uid(), title, ncbi: ncbi || undefined, divisionSource,
       sectionsVersion: 2,
       sections: sections.map((section) => ({
         id: uid(), title: section.ar, titleEn: section.en, summary: "", examPoints: "", questions: [], cases: []
@@ -2713,7 +2819,7 @@ document.addEventListener("click", async (event) => {
       reloadingForUpdate = true;
       location.reload();
     });
-    navigator.serviceWorker.register("sw.js?v=120", { updateViaCache: "none" })
+    navigator.serviceWorker.register("sw.js?v=121", { updateViaCache: "none" })
       .then((registration) => {
         registration.update().catch(() => {});
         document.addEventListener("visibilitychange", () => {
