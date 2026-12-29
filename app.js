@@ -23,6 +23,8 @@ let syncState = "local"; // local | syncing | synced | offline
 let termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
 let quizState = null;
 let pickedCaseIds = null;
+const summaryJobs = new Map(); // bookId:sectionId -> Promise (memory only, never saved)
+const SUMMARY_VERSION = 2;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const appEl = $("#app");
@@ -672,19 +674,8 @@ function caseCard(item, showSource = false) {
 function renderSection() {
   const { book, section } = findSection(view.bookId, view.sectionId);
   if (!book || !section) return renderBooks();
-  if (!section.summary || section.summary.includes("شرح مختلط عربي وإنجليزي") || !section.summary.includes("12)")) {
-    const generated = generateSectionSummary(book, section);
-    section.summary = generated.summary;
-    section.examPoints = generated.examPoints;
-    saveData();
-  }
-  if (!section.longSummary && navigator.onLine && !section._summaryLoading) {
-    section._summaryLoading = true;
-    aiGenerateLongSummary(book, section).then((text) => {
-      section._summaryLoading = false;
-      if (text) { section.longSummary = text; section.summary = text; saveData(); render(); }
-    });
-  }
+  ensureSectionSummary(book, section);
+  startSummaryJob(book, section);
   const cases = pickedCaseIds
     ? section.cases.filter((item) => pickedCaseIds.includes(item.id))
     : [];
@@ -693,7 +684,7 @@ function renderSection() {
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
       <h2 style="margin-top:10px">${sectionTitleHtml(section.title, section.titleEn)}</h2>
-      <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">PDF</button>
+      <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">${summaryJobs.has(book.id + ":" + section.id) ? "Preparing summary..." : "PDF"}</button>
       <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
         <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">Start Quiz</button>
         <button class="btn ghost" style="flex:1" data-action="show-cases" data-book="${book.id}" data-section="${section.id}">View Cases</button>
@@ -962,66 +953,249 @@ async function ncbiSearchBook(title) {
     return null;
   } catch { return null; }
 }
+function stripMarkdown(text) {
+  return String(text || "")
+    .replace(/```[a-z]*\n?/gi, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/^\s*(\d+)\.\s+/gm, "$1) ")
+    .replace(/^(\d+\)\s*)(?:Arabic|العربية)\s*:\s*/gm, "$1")
+    .replace(/^(?:English|الإنجليزية)\s*:\s*/gm, "")
+    .replace(/\r/g, "")
+    .trim();
+}
+function summaryPointCount(text) {
+  return (String(text || "").match(/^\s*\d+\s*[).]/gm) || []).length;
+}
+function validateSummaryText(text, minPoints) {
+  const clean = stripMarkdown(text);
+  const arabic = (clean.match(/[\u0600-\u06FF]/g) || []).length;
+  const latin = (clean.match(/[A-Za-z]/g) || []).length;
+  const points = summaryPointCount(clean);
+  const complete = /[.!?؟۔:)\]]\s*$/.test(clean);
+  return {
+    ok: clean.length >= 900 && arabic >= 200 && arabic / Math.max(1, arabic + latin) >= 0.12 &&
+      latin >= 200 && points >= minPoints && complete,
+    clean, arabic, latin, points, complete
+  };
+}
+function extractKeyPoints(text) {
+  const match = String(text || "").match(/(?:^|\n)\s*(?:Key Points|نقاط هامة)\s*:?\s*\n([\s\S]*)$/i);
+  if (!match) return { body: String(text || "").trim(), keyPoints: "" };
+  return { body: String(text).slice(0, match.index).trim(), keyPoints: match[1].trim() };
+}
 async function ncbiChapterExcerpt(book, section) {
-  if (!book || !book.ncbi || !navigator.onLine) return "";
+  // Returns {text,title,url} only for real, relevant chapter text; otherwise null.
+  // NCBI chapter pages are often behind a reCAPTCHA check: that page must
+  // never be treated as book text.
+  if (!book || !book.ncbi || !navigator.onLine) return null;
   try {
-    const topic = section.titleEn || section.title;
-    const q = encodeURIComponent(topic + " AND " + (book.ncbi.bookSlug || book.title) + "[Book]");
-    const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + q + "&retmode=json&retmax=3");
-    if (!r.ok) return "";
-    const ids = ((await r.json()).esearchresult || {}).idlist || [];
-    if (!ids.length) return "";
-    const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
-    const result = r2.ok ? ((await r2.json()).result || {}) : {};
-    const acc = ids.map((id) => result[id] && (result[id].chapteraccessionid || result[id].accessionid)).find(Boolean);
-    if (!acc) return "";
-    const page = await fetch("https://www.ncbi.nlm.nih.gov/books/" + acc + "/");
-    if (!page.ok) return "";
-    const doc = new DOMParser().parseFromString(await page.text(), "text/html");
-    doc.querySelectorAll("script,style,nav,header,footer").forEach((el) => el.remove());
-    return (doc.body ? doc.body.textContent : "").replace(/\s+/g, " ").trim().slice(0, 6000);
-  } catch { return ""; }
+    const topic = section.titleEn || SECTION_EN[section.title] || section.title;
+    const slug = book.ncbi.bookSlug || book.title;
+    const queries = [
+      '"' + topic + '"[Title] AND ' + slug + '[Book]',
+      topic + '[Title] AND ' + slug + '[Book]',
+      topic + ' AND ' + slug + '[Book]'
+    ];
+    const topicWords = topic.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !["system", "diseases", "medicine"].includes(w));
+    let candidates = [];
+    for (const query of queries) {
+      const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + encodeURIComponent(query) + "&retmode=json&retmax=10");
+      if (!r.ok) continue;
+      const ids = ((await r.json()).esearchresult || {}).idlist || [];
+      if (!ids.length) continue;
+      const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
+      if (!r2.ok) continue;
+      const result = (await r2.json()).result || {};
+      candidates = ids.map((id) => result[id]).filter((item) => item && item.book === book.ncbi.bookSlug)
+        .map((item) => {
+          const title = String(item.title || "").toLowerCase();
+          const hits = topicWords.filter((w) => title.includes(w)).length;
+          const score = hits * 3 + (item.rtype === "chapter" ? 2 : item.rtype === "sec" ? 1 : -3);
+          return { item, score, hits };
+        })
+        .filter((c) => c.hits > 0 && (c.item.chapteraccessionid || c.item.accessionid))
+        .sort((a, b) => b.score - a.score);
+      if (candidates.length) break;
+    }
+    if (!candidates.length) return null;
+    const { item } = candidates[0];
+    const acc = item.chapteraccessionid || item.accessionid;
+    const url = "https://www.ncbi.nlm.nih.gov/books/" + acc + "/";
+    const page = await fetch(url);
+    if (!page.ok) return null;
+    const html = await page.text();
+    if (/recaptcha|checking your browser|are you a robot/i.test(html)) return null;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("script,style,nav,header,footer,aside,form,button,.sidebar,.toc,#toc,.breadcrumbs").forEach((el) => el.remove());
+    const root = doc.querySelector("main, article, #maincontent, #content, .content, #body, .body") || doc.body;
+    if (!root) return null;
+    const parts = [...root.querySelectorAll("h1,h2,h3,p,li")]
+      .map((el) => el.textContent.replace(/\s+/g, " ").trim())
+      .filter((text) => text.length >= 50 && !/^(copyright|disclaimer|references|last update|bookshelf id)/i.test(text));
+    const text = [...new Set(parts)].join("\n").slice(0, 4500);
+    const lower = text.toLowerCase();
+    const relevant = topicWords.some((w) => lower.includes(w));
+    if (text.length < 800 || !relevant) return null;
+    return { text, title: item.title || topic, url };
+  } catch { return null; }
 }
 async function aiText(prompt) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 90000);
       const r = await fetch("https://text.pollinations.ai/openai", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({ model: "openai-fast", messages: [{ role: "user", content: prompt }] })
       });
+      clearTimeout(timer);
       if (r.ok) {
         const d = await r.json();
         const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
         if (text) return text;
       }
     } catch {}
-    await new Promise((res) => setTimeout(res, 4000 * (attempt + 1)));
+    if (attempt < 2) await new Promise((res) => setTimeout(res, 4000 * (attempt + 1)));
   }
   try {
-    const r = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt.slice(0, 6000)) + "?model=openai-fast");
+    // GET fallback: keep the instructions (head) and the format reminder
+    // (tail); trim the middle (source excerpt), never the instructions.
+    const trimmed = prompt.length > 6000 ? prompt.slice(0, 4000) + "\n...\n" + prompt.slice(-1800) : prompt;
+    const r = await fetch("https://text.pollinations.ai/" + encodeURIComponent(trimmed) + "?model=openai-fast");
     if (r.ok) { const text = await r.text(); if (text) return text; }
   } catch {}
   return "";
 }
 async function aiGenerateLongSummary(book, section) {
   if (!navigator.onLine) return null;
-  const excerpt = await ncbiChapterExcerpt(book, section);
-  const prompt = "Write a very long, comprehensive, detailed study summary covering at least 80% of this section from the book \"" + book.title + "\", section: " + section.title + (excerpt ? ". Base it on this NCBI Bookshelf source text:\n" + excerpt + "\n" : "") + ". Mix Arabic and English within each point (Arabic explanation with English medical terms, then English line). Use many numbered points (at least 25), covering definitions, anatomy/physiology, mechanisms, diseases, symptoms, signs, investigations, differential diagnosis, treatment, complications, and exam pearls. End with Key Points section. Return plain text only.";
-  try {
-    const text = await aiText(prompt);
-    return text && text.length > 2000 ? text : null;
-  } catch { return null; }
+  const source = await ncbiChapterExcerpt(book, section);
+  const titleEn = section.titleEn || SECTION_EN[section.title] || "";
+  const batches = [
+    [1, 8, "definitions, anatomy, physiology, pathophysiology and mechanisms"],
+    [9, 16, "main diseases/conditions, symptoms, signs, investigations and differential diagnosis"],
+    [17, 24, "treatment, complications, prevention, prognosis and exam pearls"]
+  ];
+  const parts = [];
+  for (const [from, to, focus] of batches) {
+    let accepted = "";
+    for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
+      const prompt =
+        "INSTRUCTIONS (follow exactly): Write points " + from + " to " + to + " of a detailed medical study summary.\n" +
+        "Book: \"" + book.title + "\". Section: " + section.title + (titleEn ? " / " + titleEn : "") + ".\n" +
+        "Focus of these points: " + focus + ".\n" +
+        "FORMAT: exactly " + (to - from + 1) + " numbered points. Each point is two lines:\n" +
+        from + ") Arabic explanation line (Arabic first, English medical terms inside are allowed).\n" +
+        "English line translating/explaining the same point.\n" +
+        "Then a blank line before the next point. No markdown, no headings, no bold, no introduction, no conclusion, and do not write labels such as Arabic: or English:" +
+        (to === 24 ? ". After point 24 add a line 'Key Points:' then 6 bullet lines starting with '• ' in Arabic with English terms." : ".") + "\n" +
+        (attempt ? "IMPORTANT: the previous answer was rejected. Arabic is mandatory in every point, finish every sentence, do not stop mid-sentence.\n" : "") +
+        (source
+          ? "SOURCE: base the content on this NCBI Bookshelf chapter text (\"" + source.title + "\"):\n" + source.text.slice(0, 3500) + "\n"
+          : "SOURCE: no library text is available for this book; use accurate general medical knowledge of this section. Do not claim to quote the book.\n") +
+        "REMINDER: points " + from + "-" + to + " only, Arabic line first then English line, plain text, complete sentences.";
+      const check = validateSummaryText(await aiText(prompt), to - from + 1);
+      if (check.ok) accepted = check.clean;
+    }
+    if (!accepted) return null;
+    parts.push(accepted);
+  }
+  const joined = parts.join("\n\n");
+  const { body, keyPoints } = extractKeyPoints(joined);
+  const check = validateSummaryText(body, 20);
+  if (!check.ok) return null;
+  const bullets = keyPoints.split("\n").map((line) => line.trim()).filter(Boolean);
+  const examPoints = bullets.length >= 3
+    ? bullets.map((line) => line.startsWith("•") ? line : "• " + line).join("\n")
+    : body.split("\n").filter((line) => /^\d+\)/.test(line.trim())).slice(0, 6)
+        .map((line) => "• " + line.replace(/^\d+\)\s*/, "").split(":")[0]).join("\n");
+  return {
+    summary: body,
+    examPoints,
+    source: source ? "ncbi" : "ai",
+    sourceTitle: source ? source.title : "",
+    sourceUrl: source ? source.url : ""
+  };
+}
+function ensureSectionSummary(book, section) {
+  // Migrate old saved data once; never delete an AI summary.
+  delete section._summaryLoading;
+  if (section.longSummary) {
+    if (!section.summary || section.summary.length < section.longSummary.length) section.summary = section.longSummary;
+    delete section.longSummary;
+    if (!section.summaryVersion) { section.summaryVersion = SUMMARY_VERSION; section.summarySource = section.summarySource || "ai"; }
+  }
+  if (!section.summary || section.summary.includes("شرح مختلط عربي وإنجليزي")) {
+    const generated = generateSectionSummary(book, section);
+    section.summary = generated.summary;
+    section.examPoints = generated.examPoints;
+    section.summaryVersion = 1;
+    section.summarySource = "local";
+    saveData();
+  } else if (!section.summaryVersion) {
+    section.summaryVersion = 1;
+    section.summarySource = section.summarySource || "local";
+  }
+}
+function startSummaryJob(book, section, force) {
+  const key = book.id + ":" + section.id;
+  if (summaryJobs.has(key)) return summaryJobs.get(key);
+  if (!navigator.onLine) return null;
+  if (!force && section.summaryVersion >= SUMMARY_VERSION) return null;
+  if (!force && section.summaryFailedAt && Date.now() - section.summaryFailedAt < 10 * 60 * 1000) return null;
+  const job = (async () => {
+    try {
+      const result = await aiGenerateLongSummary(book, section);
+      if (result) {
+        section.summary = result.summary;
+        section.examPoints = result.examPoints;
+        section.summaryVersion = SUMMARY_VERSION;
+        section.summarySource = result.source;
+        section.summarySourceTitle = result.sourceTitle;
+        section.summarySourceUrl = result.sourceUrl;
+        delete section.summaryFailedAt;
+        delete section.longSummary;
+        saveData();
+        toast(result.source === "ncbi" ? "Summary ready from NCBI Bookshelf." : "Summary ready.");
+      } else {
+        section.summaryFailedAt = Date.now();
+        saveData();
+        toast("Could not prepare the long summary now. The saved summary is still available.");
+      }
+    } catch {
+      section.summaryFailedAt = Date.now();
+      saveData();
+    } finally {
+      summaryJobs.delete(key);
+      if (view.name === "section" && view.bookId === book.id && view.sectionId === section.id) render();
+    }
+    return section.summaryVersion >= SUMMARY_VERSION;
+  })();
+  summaryJobs.set(key, job);
+  return job;
+}
+async function waitForSummary(book, section) {
+  ensureSectionSummary(book, section);
+  const job = startSummaryJob(book, section);
+  if (job) {
+    toast("Preparing summary...");
+    await job;
+  }
 }
 async function aiGenerateFromSummary(section, kind, book) {
   if (!navigator.onLine || !section.summary) return null;
   const prompt = kind === "quiz"
     ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
     : "From this medical section summary, write the 10 most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
-  const excerpt = book ? await ncbiChapterExcerpt(book, section) : "";
+  const source = book ? await ncbiChapterExcerpt(book, section) : null;
   const exclude = kind === "cases" && section.cases && section.cases.length
     ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
   try {
-    const text = await aiText(prompt + (excerpt ? "\nNCBI Bookshelf source text:\n" + excerpt : "") + exclude);
+    const text = await aiText(prompt + (source ? "\nNCBI Bookshelf source text (" + source.title + "):\n" + source.text.slice(0, 3000) : "") + exclude);
     const match = String(text).match(/\[[\s\S]*\]/);
     if (!match) return null;
     const arr = JSON.parse(match[0]);
@@ -1194,6 +1368,204 @@ function autoBookSections(title) {
 function generateSectionSummary(book, section) {
   const title = section.title;
   const topics = [
+    [/جلدية|جلد|dermat|skin/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي تركيب الجلد ووظائفه والأمراض الجلدية الشائعة من أكزيما وصدفية وعدوى وأورام، مع وصف الآفة الجلدية بدقة لأنه مفتاح التشخيص.`,
+      examPoints: "• وصف الآفة: الحجم واللون والسطح والتوزيع.\n• الصدفية: قشور فضية على بقع حمراء بالمرفقين والركبتين.\n• أي شامة تتغير في الحجم أو اللون أو تنزف تحتاج فحصًا.\n• الحكة الليلية الشديدة مع إصابة بين الأصابع: جرب.",
+      points: [
+      ["1) تركيب الجلد: البشرة طبقة سطحية متجددة تحمي من الجفاف والميكروبات، والأدمة تحتها فيها الأوعية والأعصاب والغدد، والدهن تحت الجلد يعزل ويخزن الطاقة.", "Skin structure: The epidermis is a renewing surface layer protecting against dryness and microbes; the dermis below holds vessels, nerves, and glands; subcutaneous fat insulates and stores energy."],
+      ["2) وصف الآفة: حدد النوع (بقعة أو حطاطة أو لويحة أو حويصلة أو قرحة) والحجم واللون والسطح والحدود والتوزيع، فالوصف الدقيق يضيق التشخيص أكثر من أي فحص.", "Describing lesions: Define type (macule, papule, plaque, vesicle, ulcer), size, color, surface, borders, and distribution; precise description narrows diagnosis more than any test."],
+      ["3) الأكزيما: التهاب جلدي حاك مع جفاف واحمرار، التأتبية منها ترتبط بالربو وحساسية الأنف وتظهر بثنيات المرفق والركبة، وعلاجها الترطيب وتجنب المهيجات والكورتيزون الموضعي عند الالتهاب.", "Eczema: Itchy inflamed dry red skin; the atopic type links with asthma and hay fever and favors elbow and knee folds. Treatment is moisturizers, avoiding irritants, and topical steroids for flares."],
+      ["4) الصدفية: بقع حمراء محددة بقشور فضية على المرفقين والركبتين وفروة الرأس، وقد تصيب الأظافر والمفاصل، وهي مناعية مزمنة تعالج بمراهم فيتامين د والكورتيزون والعلاج الضوئي والأدوية المناعية للحالات الشديدة.", "Psoriasis: Well-defined red plaques with silvery scale on elbows, knees, and scalp, sometimes nails and joints. It is chronic immune disease treated with vitamin D and steroid creams, phototherapy, and immune drugs when severe."],
+      ["5) حب الشباب: انسداد والتهاب بصيلات الشعر والغدد الدهنية بالوجه والظهر في المراهقة، يعالج بمراهم الريتينويد وبنزويل بيروكسيد ومضادات حيوية، والإيزوتريتينوين للحالات الشديدة مع حذر الحمل.", "Acne: Blocked inflamed hair follicles and sebaceous glands of face and back in adolescence, treated with retinoid creams, benzoyl peroxide, and antibiotics; isotretinoin for severe cases with pregnancy caution."],
+      ["6) عدوى الجلد البكتيرية: القوباء قشور عسلية حول الفم والأنف، والتهاب النسيج الخلوي احمرار مؤلم منتشر مع حمى يحتاج مضادًا حيويًا، والخراج تجمع صديد يحتاج فتحًا وتصريفًا.", "Bacterial skin infection: Impetigo gives honey-colored crusts around mouth and nose; cellulitis is spreading painful redness with fever needing antibiotics; an abscess is a pus collection needing incision and drainage."],
+      ["7) العدوى الفطرية والفيروسية: التينيا بقع حلقية بحافة نشطة وقشور، والهربس حويصلات مؤلمة متجمعة، والثآليل نمو فيروسي خشن، والجرب حكة ليلية شديدة بين الأصابع والمعصمين.", "Fungal and viral infection: Tinea gives ring-shaped scaly patches with an active edge; herpes gives grouped painful vesicles; warts are rough viral growths; scabies causes severe night itching between fingers and wrists."],
+      ["8) الشرى والحساسية: بقع مرتفعة حاكة تظهر وتختفي خلال ساعات بسبب الهيستامين، وتعالج بمضادات الهيستامين، وإن صاحبها تورم شفاه أو ضيق نفس فهي حساسية مفرطة تعالج بالأدرينالين فورًا.", "Urticaria and allergy: Raised itchy wheals appearing and fading within hours from histamine, treated with antihistamines; with lip swelling or breathlessness it is anaphylaxis treated immediately with adrenaline."],
+      ["9) أورام الجلد: سرطان الخلايا القاعدية عقدة لؤلؤية بطيئة، والحرشفية قرحة لا تلتئم، والميلانوما شامة غير متناظرة متغيرة اللون والحجم وقد تنتشر، والاستئصال المبكر مع فحص الأنسجة هو الأساس.", "Skin tumors: Basal cell cancer is a slow pearly nodule; squamous cell is a non-healing ulcer; melanoma is an asymmetric changing mole that can spread. Early excision with histology is the basis."],
+      ["10) الحروق والقرح: عمق الحرق يحدد علاجه وندباته، وقرح الساق الوريدية عند الكاحل مع دوالي وتورم، وقرح القدم السكرية خطيرة لضعف الإحساس والدورة، والوقاية والعناية بالجرح أساسية.", "Burns and ulcers: Burn depth decides treatment and scarring; venous leg ulcers sit at the ankle with varicose veins and swelling; diabetic foot ulcers are dangerous from poor sensation and circulation. Prevention and wound care are essential."],
+      ["11) الشعر والأظافر: الثعلبة بقع صلع دائرية مناعية، وتساقط الشعر له أسباب هرمونية وغذائية ودوائية، وتغير الأظافر يعكس أمراضًا جلدية كالصدفية أو عامة كفقر الدم وأمراض الرئة والقلب.", "Hair and nails: Alopecia areata gives round immune bald patches; hair loss has hormonal, nutritional, and drug causes; nail changes reflect skin disease such as psoriasis or systemic disease such as anemia, lung, and heart disease."],
+      ["12) العلاج الموضعي: اختيار القاعدة (مرهم للجاف وكريم للرطب) وقوة الكورتيزون ومكان الاستخدام يحدد الفاعلية والآثار، وكورتيزون الوجه والثنيات يجب أن يكون ضعيفًا وقصير المدة.", "Topical treatment: Base choice (ointment for dry, cream for moist), steroid strength, and site decide efficacy and side effects; face and fold steroids must be weak and short term."]
+      ]
+    }],
+    [/نفسي|psychiatr|mental/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي الاضطرابات النفسية من اكتئاب وقلق وذهان واضطراب ثنائي القطب، مع فحص الحالة العقلية وتقييم خطر الانتحار والعلاج الدوائي والنفسي.`,
+      examPoints: "• اسأل دائمًا عن أفكار الانتحار والخطة والوسيلة.\n• الاكتئاب: مزاج منخفض وفقدان اهتمام أسبوعين على الأقل.\n• الهوس: مزاج مرتفع وقلة نوم وكلام سريع واندفاع.\n• استبعد سببًا عضويًا قبل تشخيص نفسي.",
+      points: [
+      ["1) فحص الحالة العقلية: المظهر والسلوك والكلام والمزاج والأفكار والإدراك والاستبصار والحكم، بترتيب ثابت، وهو أساس التشخيص النفسي قبل أي فحص.", "Mental state examination: Appearance, behavior, speech, mood, thoughts, perception, insight, and judgment in fixed order; it is the basis of psychiatric diagnosis before any test."],
+      ["2) الاكتئاب: مزاج منخفض وفقدان اهتمام وطاقة أسبوعين على الأقل مع اضطراب نوم وشهية وتركيز وشعور بالذنب، ويعالج بالعلاج النفسي ومضادات الاكتئاب حسب الشدة.", "Depression: Low mood with loss of interest and energy for at least two weeks, disturbed sleep, appetite, and concentration, and guilt; treated with psychotherapy and antidepressants by severity."],
+      ["3) القلق ونوبات الهلع: خوف وتوتر مستمر مع أعراض جسدية كخفقان وتعرق، ونوبة الهلع ذروة خوف مفاجئة تقلد الجلطة القلبية، ويعالج بالعلاج المعرفي السلوكي ومضادات اكتئاب معينة.", "Anxiety and panic: Persistent fear and tension with physical symptoms such as palpitations and sweating; panic attacks peak suddenly and mimic heart attacks. Treatment is cognitive behavioral therapy and certain antidepressants."],
+      ["4) الفصام والذهان: هلاوس سمعية وضلالات واضطراب تفكير وانسحاب اجتماعي، ويعالج بمضادات الذهان مع تأهيل نفسي واجتماعي، والتدخل المبكر يحسن المآل.", "Schizophrenia and psychosis: Auditory hallucinations, delusions, thought disorder, and social withdrawal, treated with antipsychotics plus psychological and social rehabilitation; early intervention improves outcome."],
+      ["5) اضطراب ثنائي القطب: نوبات هوس بمزاج مرتفع وقلة حاجة للنوم وكلام سريع واندفاع وإنفاق، تتناوب مع اكتئاب، ويعالج بمثبتات مزاج كالليثيوم مع مراقبة مستواه ووظائف الكلى والدرقية.", "Bipolar disorder: Manic episodes of elevated mood, reduced need for sleep, rapid speech, impulsivity, and spending, alternating with depression; treated with mood stabilizers such as lithium with level, kidney, and thyroid monitoring."],
+      ["6) خطر الانتحار: اسأل مباشرة عن الأفكار والخطة والوسيلة والنية وعوامل الحماية، فالسؤال لا يزرع الفكرة، والخطر العالي يستدعي حماية فورية وعدم ترك المريض وحده.", "Suicide risk: Ask directly about thoughts, plan, means, intent, and protective factors; asking does not plant the idea. High risk needs immediate protection and not leaving the patient alone."],
+      ["7) الوسواس القهري واضطراب ما بعد الصدمة: أفكار متكررة مزعجة وأفعال قهرية لتخفيفها، أو إعادة معايشة صدمة مع كوابيس وتجنب ويقظة مفرطة، ويعالجان بالعلاج النفسي المتخصص ومضادات الاكتئاب.", "OCD and PTSD: Recurrent intrusive thoughts with compulsive acts to relieve them, or reliving trauma with nightmares, avoidance, and hypervigilance; both treated with specialized psychotherapy and antidepressants."],
+      ["8) اضطرابات الأكل: فقدان الشهية العصبي خوف من الوزن ونقص شديد يهدد القلب والأملاح، والنهام نوبات أكل وقيء متعمد، ويحتاجان فريقًا طبيًا ونفسيًا وغذائيًا.", "Eating disorders: Anorexia nervosa is fear of weight with severe loss threatening heart and electrolytes; bulimia is binge eating with self-induced vomiting. Both need medical, psychological, and nutritional teams."],
+      ["9) الإدمان والانسحاب: الكحول والمهدئات انسحابها قد يسبب تشنجات وهذيانًا مهددًا للحياة فيحتاج إشرافًا طبيًا، والأفيونات انسحابها مؤلم نادرًا ما يقتل، والعلاج يجمع الدواء والدعم النفسي والاجتماعي.", "Addiction and withdrawal: Alcohol and sedative withdrawal can cause seizures and life-threatening delirium needing medical supervision; opioid withdrawal is painful but rarely fatal. Treatment combines medication with psychological and social support."],
+      ["10) الخرف والهذيان: الهذيان اضطراب وعي حاد متقلب بسبب عضوي كعدوى أو دواء ويعالج سببه، والخرف تدهور ذاكرة وإدراك تدريجي مزمن كألزهايمر، والتمييز بينهما أساسي.", "Dementia and delirium: Delirium is acute fluctuating consciousness from an organic cause such as infection or drugs, treated by its cause; dementia is gradual chronic memory and cognition decline such as Alzheimer disease. Distinguishing them is essential."],
+      ["11) أدوية نفسية وآثارها: مضادات الذهان قد تسبب تيبسًا وارتعاشًا وزيادة وزن وسكري، ومضادات الاكتئاب تحتاج أسابيع للفاعلية، والليثيوم ضيق هامش الأمان، فالمتابعة والتحاليل جزء من العلاج.", "Psychiatric drugs and effects: Antipsychotics may cause stiffness, tremor, weight gain, and diabetes; antidepressants need weeks to work; lithium has a narrow safety margin. Monitoring and tests are part of treatment."],
+      ["12) أسباب عضوية مقلدة: قصور الدرقية يقلد الاكتئاب، وفرطها يقلد القلق والهوس، ونقص ب12 وأورام المخ والأدوية قد تسبب ذهانًا وخرفًا، فالفحص والتحاليل الأساسية قبل إغلاق التشخيص.", "Organic mimics: Hypothyroidism mimics depression, hyperthyroidism mimics anxiety and mania, and B12 deficiency, brain tumors, and drugs can cause psychosis and dementia; examination and basic tests precede closing the diagnosis."]
+      ]
+    }],
+    [/عيون|عين|ophthalm|eye/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي تركيب العين وأمراضها من ضعف إبصار ومياه بيضاء وزرقاء والتهابات وشبكية، مع علامات الخطر التي تهدد البصر وتحتاج إحالة فورية.`,
+      examPoints: "• فقدان بصر مفاجئ أو ألم شديد مع احمرار: طارئ.\n• الجلوكوما الحادة: ألم وغثيان وحدقة متسعة ثابتة.\n• المياه البيضاء: ضعف بصر تدريجي غير مؤلم.\n• افحص حدة البصر لكل عين على حدة دائمًا.",
+      points: [
+      ["1) تركيب العين: القرنية والعدسة تركز الضوء على الشبكية، والقزحية تنظم الحدقة، والجسم الزجاجي يملأ العين، والعصب البصري ينقل الإشارة للمخ.", "Eye structure: Cornea and lens focus light on the retina, iris regulates the pupil, vitreous fills the eye, and the optic nerve carries the signal to the brain."],
+      ["2) فحص العين: حدة البصر لكل عين منفصلة أولًا، ثم مجال البصر وحركة العين والحدقة والضغط داخل العين وقاع العين بالمنظار، بترتيب لا يفوت علامة خطر.", "Eye examination: Visual acuity for each eye separately first, then visual field, eye movements, pupils, intraocular pressure, and funduscopy, in an order missing no danger sign."],
+      ["3) أخطاء الانكسار: قصر النظر يضعف البعيد وطول النظر يجهد القريب والاستجماتزم يشوه الصورة، وتصحح بالنظارات أو العدسات أو الليزر، وفحص الأطفال المبكر يمنع كسل العين.", "Refractive errors: Myopia blurs distance, hyperopia strains near vision, astigmatism distorts the image; corrected by glasses, lenses, or laser. Early child screening prevents lazy eye."],
+      ["4) المياه البيضاء: عتامة عدسة العين تضعف البصر تدريجيًا دون ألم مع وهج حول الأنوار، وعلاجها استبدال العدسة جراحيًا، وهي أشيع سبب قابل للعلاج للعمى.", "Cataract: Lens opacity gradually dims vision without pain, with glare around lights; treated by surgical lens replacement. It is the commonest treatable cause of blindness."],
+      ["5) الجلوكوما: ارتفاع ضغط العين يتلف العصب البصري، المزمنة صامتة تضيق مجال البصر تدريجيًا، والحادة ألم شديد واحمرار وغثيان وحدقة متسعة ثابتة وهي طارئة تهدد البصر.", "Glaucoma: Raised eye pressure damages the optic nerve; chronic type silently narrows the visual field, acute type gives severe pain, redness, nausea, and a fixed dilated pupil and is a sight-threatening emergency."],
+      ["6) العين الحمراء: التهاب الملتحمة إفرازات وحكة دون ضعف بصر غالبًا، أما الألم وضعف البصر وحساسية الضوء فتعني التهاب قزحية أو قرنية أو جلوكوما وتحتاج تخصصًا عاجلًا.", "Red eye: Conjunctivitis gives discharge and itching usually without vision loss; pain, reduced vision, and light sensitivity mean iritis, keratitis, or glaucoma needing urgent specialist care."],
+      ["7) الشبكية والسكري: السكري يضر أوعية الشبكية بنزيف وإفرازات وتورم بقعة، والفحص الدوري لقاع العين والليزر والحقن داخل العين يمنع العمى، وضبط السكر والضغط أساس الوقاية.", "Retina and diabetes: Diabetes damages retinal vessels with bleeding, exudates, and macular edema; regular fundus screening, laser, and intraocular injections prevent blindness. Sugar and pressure control are the basis of prevention."],
+      ["8) انفصال الشبكية: ومضات ضوئية وأجسام عائمة جديدة وستارة سوداء تزحف على مجال البصر، وهو طارئ جراحي كلما أسرع إصلاحه حفظ البصر أكثر.", "Retinal detachment: Flashes, new floaters, and a black curtain creeping over the visual field; it is a surgical emergency, and faster repair preserves more vision."],
+      ["9) الحول وكسل العين: انحراف محوري العينين في الطفولة يجعل المخ يتجاهل عينًا فتضعف، وعلاجه المبكر بالنظارة وتغطية العين السليمة أو الجراحة ينقذ البصر.", "Squint and lazy eye: Misaligned eyes in childhood make the brain ignore one eye, weakening it; early glasses, patching the good eye, or surgery saves vision."],
+      ["10) إصابات العين: الجسم الغريب والخدش القرني مؤلمان مع دمع وحساسية ضوء، والإصابة النافذة والكيميائية طارئتان: اغسل الكيميائي بماء وفير فورًا ولا تضغط على النافذة.", "Eye injuries: Foreign body and corneal scratch are painful with tearing and light sensitivity; penetrating and chemical injuries are emergencies: irrigate chemical injury with plenty of water immediately and never press a penetrating eye."],
+      ["11) أمراض الجفن والدمع: الشعيرة التهاب مؤلم بحافة الجفن، والبردة كتلة غير مؤلمة، وانسداد القناة الدمعية دمع مستمر والتهابات متكررة، وترهل الجفن قد يحجب البصر.", "Lid and tear disease: Stye is a painful lid-edge infection, chalazion a painless lump, blocked tear duct causes constant watering and recurrent infection, and drooping lid may block vision."],
+      ["12) علامات خطر عامة: فقدان بصر مفاجئ قد يعني جلطة شبكية أو مخية، وازدواج الرؤية قد يعني شلل عصب أو ورمًا، فالعين نافذة على المخ والأوعية ولا تعالج منعزلة.", "General danger signs: Sudden vision loss may mean retinal or brain clot; double vision may mean nerve palsy or tumor. The eye is a window on brain and vessels and is not treated in isolation."]
+      ]
+    }],
+    [/أنف|أذن|حنجرة|ent|ear|nose|throat/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي أمراض الأذن والأنف والحنجرة من التهابات وسمع ودوخة ونزيف أنف وبحة صوت، مع علامات الخطر في مجرى الهواء والسمع.`,
+      examPoints: "• بحة صوت أكثر من 3 أسابيع تحتاج منظار حنجرة.\n• نزيف الأنف: اضغط الجزء اللين وانحنِ للأمام.\n• فقدان سمع مفاجئ طارئ يحتاج تقييمًا سريعًا.\n• صرير أو اختناق: مجرى هواء أولًا.",
+      points: [
+      ["1) تشريح المنطقة: الأذن الخارجية والوسطى والداخلية تنقل الصوت وتحفظ التوازن، والأنف يرشح الهواء ويرطبه ويشمه، والحنجرة للصوت وحماية مجرى الهواء أثناء البلع.", "Regional anatomy: Outer, middle, and inner ear transmit sound and keep balance; the nose filters, humidifies, and smells air; the larynx makes voice and protects the airway during swallowing."],
+      ["2) التهاب الأذن الوسطى: ألم وحمى وضعف سمع بعد نزلة برد خاصة بالأطفال، وقد يثقب طبلة الأذن فيسيل صديد ويخف الألم، ويعالج بمسكنات ومضاد حيوي عند الحاجة.", "Otitis media: Pain, fever, and hearing loss after a cold, especially in children; the eardrum may perforate, draining pus and easing pain. Treated with analgesics and antibiotics when needed."],
+      ["3) ضعف السمع: توصيلي من شمع أو سوائل أو ثقب طبلة، وحسي عصبي من تلف القوقعة أو العصب مع تقدم العمر والضوضاء، وقياس السمع يفرق بينهما ويوجه العلاج والسماعات.", "Hearing loss: Conductive from wax, fluid, or perforated drum; sensorineural from cochlea or nerve damage with age and noise. Audiometry separates them and guides treatment and hearing aids."],
+      ["4) الدوخة والدوار: دوار الوضعية نوبات قصيرة مع حركة الرأس، والتهاب العصب الدهليزي دوار شديد أيامًا، ومرض منيير دوار وطنين وضعف سمع متقلب، والدوار مع ضعف أو ازدواج رؤية قد يكون مخيًا.", "Vertigo: Positional vertigo gives brief attacks with head movement; vestibular neuritis gives severe vertigo for days; Meniere disease gives vertigo, tinnitus, and fluctuating hearing. Vertigo with weakness or double vision may be cerebral."],
+      ["5) التهاب الجيوب الأنفية: احتقان وإفرازات وألم وجه بعد برد، أغلبه فيروسي يتحسن وحده، والبكتيري يستمر أو يسوء بعد تحسن، ومضاعفاته حول العين والمخ نادرة خطيرة.", "Sinusitis: Congestion, discharge, and facial pain after a cold; mostly viral and self-limited, bacterial when persistent or worsening after improvement. Eye and brain complications are rare but serious."],
+      ["6) نزيف الأنف: أغلبه من مقدمة الحاجز الأنفي، وعلاجه الجلوس والانحناء للأمام والضغط على الجزء اللين ربع ساعة دون نفخ، واستمراره أو تكراره يحتاج كيًا أو تقييمًا.", "Epistaxis: Mostly from the front of the nasal septum; sit, lean forward, and pinch the soft part for fifteen minutes without blowing. Persistent or recurrent bleeding needs cautery or evaluation."],
+      ["7) التهاب اللوز والحلق: ألم بلع وحمى وبقع بيضاء قد تكون بكتيرية تعالج بمضاد، والفيروسي مع سعال ورشح، والخراج حول اللوزة يزيح اللهاة ويصعب فتح الفم ويحتاج تصريفًا.", "Tonsillitis and sore throat: Painful swallowing, fever, and white spots may be bacterial needing antibiotics; viral comes with cough and runny nose. Peritonsillar abscess shifts the uvula, limits mouth opening, and needs drainage."],
+      ["8) بحة الصوت: التهاب حنجرة حاد من عدوى أو إجهاد صوت يتحسن بالراحة، وبحة أكثر من ثلاثة أسابيع خاصة عند مدخن تحتاج منظارًا لاستبعاد ورم الحنجرة.", "Hoarseness: Acute laryngitis from infection or voice strain improves with rest; hoarseness over three weeks, especially in a smoker, needs laryngoscopy to exclude laryngeal cancer."],
+      ["9) الشخير وانقطاع النفس النومي: انسداد مجرى الهواء أثناء النوم يسبب شخيرًا وتوقف تنفس ونعاسًا نهاريًا ويرفع ضغط الدم وخطر القلب، ويعالج بإنقاص الوزن وجهاز ضغط هوائي أو جراحة مختارة.", "Snoring and sleep apnea: Airway obstruction in sleep causes snoring, breathing pauses, and daytime sleepiness, raising blood pressure and heart risk; treated by weight loss, CPAP, or selected surgery."],
+      ["10) أجسام غريبة وطوارئ هواء: جسم غريب بالأنف أو الأذن عند طفل يزال بأدوات مناسبة دون دفع أعمق، والاختناق والصرير وتورم الحنجرة طوارئ مجرى هواء قبل أي فحص.", "Foreign bodies and airway emergencies: Nasal or ear foreign bodies in children are removed with proper instruments without pushing deeper; choking, stridor, and laryngeal swelling are airway emergencies before any examination."],
+      ["11) الحساسية واللحميات: التهاب أنف تحسسي عطس وحكة وإفراز مائي مع موسم أو غبار، ولحميات الأنف تسد التنفس وتضعف الشم وتعالج ببخاخات كورتيزون أو جراحة.", "Allergy and polyps: Allergic rhinitis gives sneezing, itching, and watery discharge with season or dust; nasal polyps block breathing and smell, treated with steroid sprays or surgery."],
+      ["12) أورام الرأس والرقبة: كتلة رقبة مستمرة أو قرحة فم لا تلتئم أو بحة طويلة أو نزيف أنف متكرر من جهة واحدة علامات تحتاج فحصًا ومنظارًا وخزعة مبكرة.", "Head and neck tumors: Persistent neck lump, non-healing mouth ulcer, long hoarseness, or recurrent one-sided nosebleed need examination, endoscopy, and early biopsy."]
+      ]
+    }],
+    [/نساء|توليد|حمل|obstetric|gynecol|pregnan/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي الحمل والولادة وأمراض النساء من اضطراب دورة وعقم وأورام، مع طوارئ الحمل والنزيف التي تهدد الأم والجنين.`,
+      examPoints: "• نزيف أو ألم بطن في الحمل: استبعد حملًا خارج الرحم.\n• تسمم الحمل: ضغط عالٍ وبروتين بالبول بعد الأسبوع 20.\n• حمض الفوليك قبل الحمل يمنع عيوب الأنبوب العصبي.\n• نزيف بعد الولادة أشيع سبب وفاة أمهات قابل للمنع.",
+      points: [
+      ["1) الدورة الشهرية: هرمونات النخامية والمبيض تنظم الإباضة وبطانة الرحم، واضطرابها قد يكون من الغدة الدرقية أو تكيس المبايض أو الحمل، وهو أول ما يستبعد عند تأخر الدورة.", "Menstrual cycle: Pituitary and ovarian hormones regulate ovulation and the uterine lining; disturbance may come from thyroid disease, polycystic ovaries, or pregnancy, the first thing to exclude with a late period."],
+      ["2) الحمل الطبيعي: متابعة الضغط والسكر والوزن ونمو الجنين بالموجات فوق الصوتية، وحمض الفوليك قبل الحمل وأوله يمنع عيوب الأنبوب العصبي، وتجنب التدخين والكحول وأدوية مشوهة.", "Normal pregnancy: Monitor pressure, sugar, weight, and fetal growth by ultrasound; folic acid before and early in pregnancy prevents neural tube defects. Avoid smoking, alcohol, and teratogenic drugs."],
+      ["3) الحمل خارج الرحم: انغراس البويضة بقناة فالوب غالبًا، يسبب ألمًا ونزيفًا وتأخر دورة وقد ينفجر بنزيف داخلي مهدد للحياة، ويشخص بهرمون الحمل والموجات ويعالج دوائيًا أو جراحيًا.", "Ectopic pregnancy: Implantation usually in the fallopian tube causes pain, bleeding, and late period and may rupture with life-threatening internal bleeding; diagnosed by pregnancy hormone and ultrasound, treated medically or surgically."],
+      ["4) تسمم الحمل: ضغط مرتفع وبروتين بالبول بعد الأسبوع العشرين مع صداع واضطراب بصر وألم أعلى البطن، وقد يتطور لتشنجات، وعلاجه ضبط الضغط وكبريتات المغنيسيوم والولادة في الوقت المناسب.", "Preeclampsia: High pressure and urine protein after week 20 with headache, visual disturbance, and upper abdominal pain, possibly progressing to seizures; treated with pressure control, magnesium sulfate, and timely delivery."],
+      ["5) سكري الحمل: مقاومة أنسولين الحمل ترفع سكر الدم فيكبر الجنين وتتعسر الولادة، ويكشف باختبار تحمل الجلوكوز ويعالج بغذاء ورياضة وأنسولين عند الحاجة ومتابعة بعد الولادة.", "Gestational diabetes: Pregnancy insulin resistance raises sugar, enlarging the fetus and complicating delivery; detected by glucose tolerance testing, treated with diet, exercise, and insulin when needed, with follow-up after birth."],
+      ["6) الولادة ومراحلها: اتساع عنق الرحم ثم خروج الجنين ثم المشيمة، ومتابعة نبض الجنين وانقباضات الرحم تكشف تعثر الولادة أو ضيق الجنين، والقيصرية لإنقاذ الأم أو الجنين عند الخطر.", "Labour stages: Cervical dilation, then birth of the baby, then the placenta; monitoring fetal heart and contractions detects obstructed labour or fetal distress. Cesarean section rescues mother or baby when at risk."],
+      ["7) نزيف ما بعد الولادة: أشيع أسبابه ارتخاء الرحم، ثم جروح وبقايا مشيمة واضطراب تجلط، وعلاجه تدليك الرحم وأدوية قابضة ونقل دم وجراحة عند الحاجة دون تأخير.", "Postpartum hemorrhage: Commonest cause is uterine atony, then tears, retained placenta, and clotting disorders; treated with uterine massage, uterotonic drugs, transfusion, and surgery when needed without delay."],
+      ["8) العقم: أسبابه من الإباضة أو قنوات فالوب أو الرحم أو الحيوانات المنوية، ويقيم الزوجان معًا بتحليل سائل منوي وهرمونات وتصوير قنوات، والعلاج من أدوية إباضة لأطفال الأنابيب.", "Infertility: Causes include ovulation, tubes, uterus, or sperm; both partners are assessed with semen analysis, hormones, and tubal imaging. Treatment ranges from ovulation drugs to IVF."],
+      ["9) تكيس المبايض: اضطراب إباضة وزيادة هرمونات ذكورة وشعر زائد وحب شباب وسمنة ومقاومة أنسولين، ويعالج بإنقاص الوزن ومنظمات دورة وأدوية إباضة عند رغبة الحمل.", "Polycystic ovaries: Ovulation disturbance, excess androgens, excess hair, acne, obesity, and insulin resistance; treated with weight loss, cycle regulators, and ovulation drugs when pregnancy is desired."],
+      ["10) أورام النساء: سرطان عنق الرحم يقيه التطعيم ضد فيروس الورم الحليمي ومسحة عنق الرحم، وسرطان بطانة الرحم يظهر بنزيف بعد انقطاع الطمث، والمبيض صامت غالبًا حتى يتقدم.", "Gynecological cancers: Cervical cancer is prevented by HPV vaccination and Pap screening; endometrial cancer presents with postmenopausal bleeding; ovarian cancer is often silent until advanced."],
+      ["11) التهابات الحوض والمهبل: إفرازات وحكة أو رائحة وألم حوض وحمى، والأمراض المنقولة جنسيًا قد تسبب عقمًا وحملًا خارج الرحم، والعلاج مضادات وعلاج الشريك والوقاية بالواقي.", "Pelvic and vaginal infections: Discharge, itching or odor, pelvic pain, and fever; sexually transmitted infections can cause infertility and ectopic pregnancy. Treatment is antimicrobials, partner treatment, and condom prevention."],
+      ["12) تنظيم الأسرة وانقطاع الطمث: وسائل منع الحمل هرمونية ولولب وواقٍ وتعقيم تختار حسب صحة المرأة، وانقطاع الطمث هبات ساخنة وجفاف وهشاشة عظام تعالج بنمط حياة وهرمونات لحالات مختارة بحذر.", "Contraception and menopause: Methods include hormonal, intrauterine device, condoms, and sterilization chosen by the woman's health; menopause brings hot flushes, dryness, and osteoporosis, treated with lifestyle and hormones in selected cases with caution."]
+      ]
+    }],
+    [/أطفال|حديثي الولادة|pediatric|paediatric|neonat/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي نمو الأطفال وتغذيتهم وتطعيماتهم وأمراضهم الشائعة وطوارئهم، مع علامات الخطر التي تستدعي إحالة فورية.`,
+      examPoints: "• علامات خطر: خمول، رفض رضاعة، صعوبة تنفس، تشنج.\n• الجفاف عند الإسهال يقتل: محاليل معالجة الجفاف أولًا.\n• الحمى عند رضيع أقل من 3 أشهر تحتاج تقييمًا عاجلًا.\n• النمو والتطور يراقبان بمنحنيات ومعالم عمرية.",
+      points: [
+      ["1) النمو والتطور: الوزن والطول ومحيط الرأس على منحنيات نمو، ومعالم حركية ولغوية واجتماعية بعمر كل طفل، وتأخرها يستدعي تقييم سمع وبصر وغدة درقية وتدخلًا مبكرًا.", "Growth and development: Weight, length, and head circumference on growth charts, with motor, language, and social milestones by age; delay needs hearing, vision, thyroid assessment, and early intervention."],
+      ["2) التغذية والرضاعة: لبن الأم أفضل غذاء للرضيع في الشهور الأولى ويحمي من العدوى، والفطام التدريجي بعد ستة أشهر بأطعمة غنية بالحديد، وسوء التغذية يضعف المناعة والنمو والمخ.", "Nutrition and breastfeeding: Breast milk is best in early months and protects against infection; gradual weaning after six months with iron-rich foods. Malnutrition weakens immunity, growth, and brain."],
+      ["3) التطعيمات: تحمي من الحصبة وشلل الأطفال والدفتيريا والسعال الديكي والتهاب الكبد وغيرها بجدول عمري، وآثارها غالبًا حمى وألم موضعي بسيط، وتراجعها يعيد أوبئة قاتلة.", "Vaccination: Protects against measles, polio, diphtheria, whooping cough, hepatitis, and more by age schedule; effects are usually mild fever and local pain. Falling coverage brings back deadly epidemics."],
+      ["4) الحمى عند الأطفال: أغلبها فيروسي، لكن رضيع أقل من ثلاثة أشهر أو خمول أو طفح لا يختفي بالضغط أو صعوبة تنفس أو تشنج علامات خطر تحتاج تقييمًا عاجلًا.", "Fever in children: Mostly viral, but age under three months, lethargy, non-blanching rash, breathing difficulty, or seizure are danger signs needing urgent assessment."],
+      ["5) الإسهال والجفاف: فقدان الماء والأملاح أخطر مضاعفاته، وعلاماته عطش وجفاف فم وقلة بول وخمول، ومحلول معالجة الجفاف بالفم ينقذ الحياة والوريدي للحالات الشديدة.", "Diarrhea and dehydration: Water and salt loss is the danger, with thirst, dry mouth, low urine, and lethargy; oral rehydration solution saves lives, intravenous fluids for severe cases."],
+      ["6) أمراض الجهاز التنفسي: التهاب القصيبات عند الرضع بصفير وصعوبة رضاعة، والخناق سعال نباحي وصرير، والالتهاب الرئوي سرعة تنفس وانكماش صدر، والأكسجين والمتابعة أساس العلاج.", "Respiratory disease: Bronchiolitis in infants gives wheeze and feeding difficulty; croup gives barking cough and stridor; pneumonia gives fast breathing and chest indrawing. Oxygen and monitoring are treatment basics."],
+      ["7) الربو عند الأطفال: صفير وسعال ليلي وضيق نفس مع مجهود أو برد، ويعالج ببخاخات موسعة للشعب وكورتيزون مستنشق وقائي وتجنب الدخان والمحفزات وخطة مكتوبة للنوبات.", "Childhood asthma: Wheeze, night cough, and breathlessness with exercise or colds, treated with bronchodilator inhalers, preventive inhaled steroids, avoiding smoke and triggers, and a written attack plan."],
+      ["8) حديثو الولادة: اليرقان الوليدي شائع ويحتاج متابعة مستوى البيليروبين، والخدج يحتاجون حرارة وتغذية وحماية من عدوى، وصعوبة التنفس ورفض الرضاعة والخمول علامات خطر.", "Newborns: Neonatal jaundice is common and needs bilirubin monitoring; preterm babies need warmth, feeding, and infection protection. Breathing difficulty, refusing feeds, and lethargy are danger signs."],
+      ["9) التشنجات الحرارية والصرع: تشنج مع حمى عند طفل صغير غالبًا حميد قصير، ويوضع الطفل على جانبه ولا يوضع شيء بفمه، وتكرارها أو طولها أو دون حمى يحتاج تقييمًا عصبيًا.", "Febrile seizures and epilepsy: Seizure with fever in a young child is usually brief and benign; lay the child on the side and put nothing in the mouth. Recurrent, long, or afebrile seizures need neurological assessment."],
+      ["10) أمراض قلب خلقية: ثقوب بين الحجرات وضيق صمامات ورباعية فالوت، تظهر بزرقة أو ضعف نمو أو التهابات صدر متكررة أو نفخة، وتشخص بالموجات فوق الصوتية وتعالج دوائيًا أو جراحيًا.", "Congenital heart disease: Holes between chambers, valve narrowing, and tetralogy of Fallot present with cyanosis, poor growth, recurrent chest infections, or murmur; diagnosed by echocardiography, treated medically or surgically."],
+      ["11) طوارئ الأطفال: الاختناق بجسم غريب والابتلاع السام والحروق والإصابات، والوقاية بتأمين البيت والأدوية بعيدًا عن متناولهم، والإسعاف السريع وطلب الطوارئ ينقذ الحياة.", "Child emergencies: Foreign-body choking, poisoning, burns, and injuries; prevention is securing the home and medicines out of reach. Rapid first aid and calling emergency services save lives."],
+      ["12) صحة نفسية وسلوك: فرط الحركة وتشتت الانتباه والتوحد والقلق والاكتئاب عند الأطفال حقيقية وتحتاج تقييمًا متخصصًا ودعم أسرة ومدرسة، والاكتشاف المبكر يحسن النتائج كثيرًا.", "Mental health and behavior: ADHD, autism, anxiety, and depression in children are real and need specialist assessment with family and school support; early detection greatly improves outcomes."]
+      ]
+    }],
+    [/جراحة|طوارئ|إصابات|surgery|surgical|trauma/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي مبادئ الجراحة والطوارئ من صدمة ونزيف وبطن حاد وجروح وحروق، مع أولويات إنقاذ الحياة قبل التشخيص الكامل.`,
+      examPoints: "• مجرى هواء وتنفس ودورة دموية قبل كل شيء.\n• بطن حاد مع تيبس وغياب أصوات أمعاء: جراحة عاجلة.\n• الزائدة: ألم ينتقل لليمين أسفل البطن مع حمى.\n• النزيف الخارجي: ضغط مباشر أولًا.",
+      points: [
+      ["1) أولويات الطوارئ: مجرى الهواء ثم التنفس ثم الدورة الدموية ثم الوعي ثم كشف الجسم كله، بترتيب إنقاذ الحياة، وعلاج الخطر فور اكتشافه قبل إكمال الفحص.", "Emergency priorities: Airway, breathing, circulation, disability, then full exposure, in life-saving order, treating each threat as found before completing examination."],
+      ["2) الصدمة: نقص تروية الأنسجة بنزيف أو عدوى أو فشل قلب أو حساسية، وعلاماتها نبض سريع وضغط منخفض وجلد بارد وقلة بول واضطراب وعي، وعلاجها سببها مع سوائل ودم وأكسجين.", "Shock: Tissue underperfusion from bleeding, infection, heart failure, or allergy, with fast pulse, low pressure, cold skin, low urine, and confusion; treated by its cause plus fluids, blood, and oxygen."],
+      ["3) البطن الحاد: ألم شديد مفاجئ مع تيبس عضلات البطن وغياب أصوات الأمعاء يعني ثقبًا أو التهاب بريتون غالبًا ويحتاج جراحة عاجلة، والفحص المتكرر أهم من فحص واحد.", "Acute abdomen: Sudden severe pain with rigid abdominal muscles and absent bowel sounds usually means perforation or peritonitis needing urgent surgery; repeated examination beats a single one."],
+      ["4) التهاب الزائدة: ألم يبدأ حول السرة ثم ينتقل لليمين أسفل البطن مع غثيان وحمى وفقدان شهية، ويشخص سريريًا وبالموجات أو الأشعة المقطعية ويعالج باستئصالها قبل انفجارها.", "Appendicitis: Pain starting around the umbilicus moving to the right lower abdomen with nausea, fever, and appetite loss; diagnosed clinically with ultrasound or CT, treated by removal before rupture."],
+      ["5) انسداد الأمعاء: قيء وانتفاخ بطن وإمساك مطلق وألم مغصي، وأسبابه التصاقات وفتق وأورام، ويعالج بصيام وأنبوب أنفي وسوائل وجراحة عند اختناق الأمعاء أو ثقبها.", "Bowel obstruction: Vomiting, distension, absolute constipation, and colicky pain from adhesions, hernia, or tumors; treated with fasting, nasogastric tube, fluids, and surgery for strangulation or perforation."],
+      ["6) الفتق: بروز عضو عبر ضعف بجدار البطن أو الإربية، والفتق المختنق مؤلم لا يرجع مع قيء ويهدد موت الأمعاء فيحتاج جراحة فورية، وغير المختنق يصلح اختياريًا.", "Hernia: Organ protrusion through abdominal or groin wall weakness; strangulated hernia is painful, irreducible, with vomiting, threatening bowel death and needing immediate surgery. Non-strangulated is repaired electively."],
+      ["7) الجروح والعدوى الجراحية: تنظيف الجرح وإزالة النسيج الميت والخياطة أو ترك الالتئام حسب التلوث، وخراج يحتاج فتحًا وتصريفًا، والتهاب اللفافة الناخر ألم شديد وانتشار سريع طارئ.", "Wounds and surgical infection: Clean wounds, remove dead tissue, suture or leave to heal by contamination; abscess needs incision and drainage. Necrotizing fasciitis gives severe pain and rapid spread and is an emergency."],
+      ["8) الحروق: المساحة والعمق يحددان الخطورة، وحرق مجرى الهواء مع سخام حول الفم وصرير يهدد التنفس، والعلاج سوائل محسوبة وتغطية معقمة ومسكنات وتطعيم تيتانوس.", "Burns: Area and depth decide severity; airway burn with soot around the mouth and stridor threatens breathing. Treatment is calculated fluids, sterile covering, analgesia, and tetanus vaccination."],
+      ["9) إصابات الرأس والصدر والبطن: نزيف داخلي قد يكون صامتًا ثم ينهار الضغط، وكسور الضلوع واسترواح الصدر يضعفان التنفس، والأشعة المقطعية والموجات السريعة توجه الجراحة أو التحفظ.", "Head, chest, and abdominal trauma: Internal bleeding may be silent then pressure collapses; rib fractures and pneumothorax impair breathing. CT and rapid ultrasound guide surgery or conservative care."],
+      ["10) قبل العملية وبعدها: تقييم قلب ورئة وسكري وأدوية سيولة وصيام، وبعدها مراقبة نزيف وعدوى وجلطات وألم وحركة مبكرة وتنفس عميق لمنع مضاعفات الصدر والساقين.", "Before and after surgery: Assess heart, lungs, diabetes, blood thinners, and fasting; afterwards monitor bleeding, infection, clots, and pain, with early movement and deep breathing preventing chest and leg complications."],
+      ["11) أورام جراحية وزراعة: الاستئصال بهوامش سليمة مع عقد لمفية وعلاج مساعد كيميائي أو إشعاعي حسب المرحلة، وزراعة الأعضاء تحتاج توافقًا ومثبطات مناعة مدى الحياة ومتابعة رفض وعدوى.", "Surgical oncology and transplant: Excision with clear margins and lymph nodes plus chemotherapy or radiotherapy by stage; organ transplant needs matching, lifelong immunosuppression, and rejection and infection monitoring."],
+      ["12) نزيف الجهاز الهضمي: قيء دم أو براز أسود من قرحة أو دوالي مريء، وبراز دموي من قولون أو بواسير، والإنعاش والمنظار بعد الاستقرار يحددان المصدر والعلاج.", "Gastrointestinal bleeding: Vomiting blood or black stool from ulcer or esophageal varices; bloody stool from colon or hemorrhoids. Resuscitation and endoscopy after stabilization find the source and treatment."]
+      ]
+    }],
+    [/أورام|سرطان|oncolog|cancer|tumou?r/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي نشأة الأورام وتشخيصها ومراحلها وعلاجها بالجراحة والكيميائي والإشعاعي والمناعي، مع الرعاية التلطيفية وعلامات الإنذار المبكر.`,
+      examPoints: "• كتلة جديدة أو نزيف غير مفسر أو فقد وزن: فحص عاجل.\n• الخزعة تؤكد نوع الورم قبل العلاج.\n• المرحلة تحدد العلاج والمآل.\n• الكشف المبكر ينقذ الحياة في أورام كثيرة.",
+      points: [
+      ["1) نشأة السرطان: طفرات جينية تخرج نمو الخلية عن السيطرة فتنقسم بلا توقف وتغزو الأنسجة وتنتشر بالدم واللمف، والتدخين والفيروسات والإشعاع والسمنة عوامل خطر رئيسية.", "Cancer origin: Genetic mutations release cell growth from control, dividing endlessly, invading tissue, and spreading by blood and lymph. Smoking, viruses, radiation, and obesity are major risk factors."],
+      ["2) علامات الإنذار: كتلة جديدة، نزيف غير مفسر، قرحة لا تلتئم، تغير عادة إخراج أو شامة، سعال أو بحة مستمرة، فقد وزن غير مفسر، وكلها تستدعي فحصًا سريعًا لا انتظارًا.", "Warning signs: New lump, unexplained bleeding, non-healing ulcer, changed bowel habit or mole, persistent cough or hoarseness, unexplained weight loss; all need prompt examination, not waiting."],
+      ["3) التشخيص والخزعة: التصوير يحدد مكان الورم وحجمه وانتشاره، والخزعة وفحص الأنسجة يؤكدان النوع والدرجة ومستقبلات توجه العلاج، ولا يبدأ علاج سرطان دون تأكيد نسيجي غالبًا.", "Diagnosis and biopsy: Imaging locates tumor, size, and spread; biopsy and histology confirm type, grade, and receptors guiding treatment. Cancer treatment rarely starts without tissue confirmation."],
+      ["4) المراحل: حجم الورم والعقد اللمفية والانتشار البعيد تحدد المرحلة من موضعي لمنتشر، وهي أهم محدد لخطة العلاج والمآل وفرص الشفاء.", "Staging: Tumor size, lymph nodes, and distant spread define stage from local to metastatic; it is the main determinant of treatment plan, prognosis, and cure chances."],
+      ["5) الجراحة: استئصال الورم بهوامش سليمة والعقد المصابة علاج شافٍ للأورام الموضعية، وقد تكون تلطيفية لتخفيف انسداد أو نزيف في المنتشرة.", "Surgery: Removing tumor with clear margins and involved nodes cures local tumors; it may be palliative to relieve obstruction or bleeding in metastatic disease."],
+      ["6) العلاج الكيميائي: أدوية تقتل الخلايا سريعة الانقسام فتصيب السرطان ونخاع العظم والشعر والأمعاء، فتسبب نقص مناعة وغثيانًا وتساقط شعر، وتستخدم مساعدة أو رئيسية حسب النوع.", "Chemotherapy: Drugs kill fast-dividing cells, hitting cancer plus marrow, hair, and gut, causing immune suppression, nausea, and hair loss; used as adjuvant or main treatment by type."],
+      ["7) العلاج الإشعاعي: أشعة مركزة تدمر حمض الورم النووي موضعيًا قبل الجراحة لتصغيره أو بعدها لمنع رجوعه أو تلطيفيًا للألم والنزيف، وآثاره على الجلد والأنسجة المجاورة.", "Radiotherapy: Focused radiation destroys tumor DNA locally, before surgery to shrink it, after to prevent recurrence, or palliatively for pain and bleeding; effects fall on skin and nearby tissue."],
+      ["8) العلاج الموجه والمناعي: أدوية تستهدف طفرة أو مستقبلًا بالورم، أو تحرر مناعة الجسم لمهاجمته، وحققت شفاءات طويلة في أورام كانت قاتلة مع آثار مناعية ذاتية تحتاج متابعة.", "Targeted and immune therapy: Drugs target a tumor mutation or receptor, or release body immunity to attack it, achieving long remissions in formerly fatal cancers, with autoimmune effects needing monitoring."],
+      ["9) أورام شائعة: الثدي والرئة والقولون والبروستاتا وعنق الرحم والكبد، والكشف المبكر بالماموجرام ومسحة عنق الرحم ومنظار القولون يرفع الشفاء جذريًا.", "Common cancers: Breast, lung, colon, prostate, cervix, and liver; early detection by mammography, Pap smear, and colonoscopy radically raises cure."],
+      ["10) طوارئ الأورام: ضغط الحبل الشوكي يهدد بشلل، وارتفاع كالسيوم الدم يضطرب الوعي والقلب، وانسداد مجرى هواء أو أمعاء، ونقص مناعة مع حمى بعد كيميائي، وكلها طوارئ فورية.", "Oncology emergencies: Spinal cord compression threatens paralysis; high blood calcium disturbs consciousness and heart; airway or bowel obstruction; neutropenic fever after chemotherapy. All are immediate emergencies."],
+      ["11) الرعاية التلطيفية: تخفيف الألم والغثيان وضيق النفس والقلق وتحسين جودة الحياة في أي مرحلة، وليست تركًا للمريض، وتشمل دعمًا نفسيًا واجتماعيًا وروحيًا للأسرة.", "Palliative care: Relieving pain, nausea, breathlessness, and anxiety and improving quality of life at any stage; it is not abandoning the patient and includes psychological, social, and spiritual family support."],
+      ["12) الوقاية: ترك التدخين، وزن صحي وحركة، تطعيم فيروس الورم الحليمي والكبد ب، حماية من الشمس، وتقليل الكحول واللحوم المصنعة، وهي تمنع نسبة كبيرة من السرطانات.", "Prevention: No smoking, healthy weight and activity, HPV and hepatitis B vaccination, sun protection, less alcohol and processed meat; these prevent a large share of cancers."]
+      ]
+    }],
+    [/روماتيزم|مفاصل|rheumat|arthritis|joint/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي أمراض المفاصل والمناعة الذاتية من روماتويد وذئبة ونقرس وخشونة، مع التفرقة بين الالتهابي والميكانيكي وعلامات الخطر.`,
+      examPoints: "• تيبس صباحي طويل: التهاب؛ قصير: خشونة.\n• مفصل ساخن متورم واحد: استبعد عدوى فورًا.\n• النقرس: إبهام قدم مؤلم فجأة.\n• الذئبة تصيب الجلد والمفاصل والكلى والدم.",
+      points: [
+      ["1) التفرقة الأساسية: الألم الالتهابي تيبس صباحي طويل يتحسن بالحركة ويوقظ ليلًا، والميكانيكي من الخشونة يزيد بالمجهود ويتحسن بالراحة وتيبسه قصير.", "Key distinction: Inflammatory pain has long morning stiffness improving with movement and waking at night; mechanical osteoarthritis pain worsens with effort, improves with rest, and stiffness is brief."],
+      ["2) التهاب المفاصل الروماتويدي: مناعة ذاتية تصيب المفاصل الصغيرة بتناظر مع تيبس صباحي وتورم، وتدمر المفصل إن تأخر العلاج، فالأدوية المعدلة للمرض مبكرًا تحفظ المفصل.", "Rheumatoid arthritis: Autoimmune symmetric small-joint inflammation with morning stiffness and swelling, destroying joints if treatment delays; early disease-modifying drugs preserve joints."],
+      ["3) الذئبة الحمراء: مناعة ذاتية تصيب الجلد بطفح فراشة والمفاصل والكلى والدم والرئة والقلب، وتشخص بأجسام مضادة وفحص بول ووظائف كلى، وتعالج بمثبطات مناعة حسب العضو المصاب.", "Lupus: Autoimmune disease affecting skin with butterfly rash, joints, kidneys, blood, lungs, and heart; diagnosed by antibodies, urine, and kidney function, treated with immunosuppression by organ involved."],
+      ["4) النقرس: ترسب بلورات حمض اليوريك يسبب ألمًا مفاجئًا شديدًا بإبهام القدم غالبًا مع احمرار وتورم، ويعالج النوبة بمضادات التهاب وكولشيسين، ويمنع تكرارها خفض اليوريك ونمط الحياة.", "Gout: Uric acid crystals cause sudden severe pain, often big toe, with redness and swelling; attacks treated with anti-inflammatory drugs and colchicine, recurrence prevented by lowering urate and lifestyle."],
+      ["5) خشونة المفاصل: تآكل غضروف الركبة والورك واليدين مع العمر والوزن والإصابات، ألم بالمجهود وطقطقة وتيبس قصير، وتعالج بإنقاص الوزن وعلاج طبيعي ومسكنات واستبدال مفصل للحالات المتقدمة.", "Osteoarthritis: Cartilage wear of knee, hip, and hands with age, weight, and injury; pain on effort, crepitus, brief stiffness. Treated with weight loss, physiotherapy, analgesics, and joint replacement when advanced."],
+      ["6) التهاب مفصل إنتاني: مفصل واحد ساخن متورم مؤلم مع حمى وعدم قدرة على تحريكه، وهو طارئ يدمر المفصل ويحتاج سحب سائل ومضادًا وريديًا وتصريفًا دون تأخير.", "Septic arthritis: One hot swollen painful joint with fever and inability to move it; an emergency destroying the joint, needing fluid aspiration, intravenous antibiotics, and drainage without delay."],
+      ["7) التهاب الفقرات والصدفية المفصلية: ألم ظهر التهابي يتحسن بالحركة ويوقظ آخر الليل عند شاب، أو التهاب مفاصل مع صدفية جلد وأظافر، والعلاج الطبيعي والأدوية المناعية تمنع التيبس والتشوه.", "Spondylitis and psoriatic arthritis: Inflammatory back pain improving with movement and waking late at night in a young person, or arthritis with skin and nail psoriasis; physiotherapy and immune drugs prevent stiffness and deformity."],
+      ["8) هشاشة العظام والكسور: نقص كثافة العظم بعد انقطاع الطمث ومع الكورتيزون، وكسر الورك والفقرات من إصابة بسيطة، والوقاية كالسيوم وفيتامين د وحركة وترك تدخين وأدوية بناء عظم.", "Osteoporosis and fractures: Low bone density after menopause and with steroids; hip and spine fractures from minor injury. Prevention is calcium, vitamin D, exercise, no smoking, and bone-building drugs."],
+      ["9) ألم العضلات الليفي: ألم منتشر وتعب واضطراب نوم دون التهاب أو تلف مفصل، ويعالج بنوم ورياضة تدريجية وعلاج نفسي وأدوية ألم أعصاب مختارة، لا بمضادات التهاب وحدها.", "Fibromyalgia: Widespread pain, fatigue, and sleep disturbance without inflammation or joint damage; treated with sleep, graded exercise, psychological therapy, and selected nerve-pain drugs, not anti-inflammatory drugs alone."],
+      ["10) التهاب الأوعية: مناعة تهاجم جدران الأوعية فتسبب طفحًا ونزيفًا وألم مفاصل وضرر كلى ورئة وأعصاب حسب حجم الوعاء، وتشخص بخزعة وأجسام مضادة وتعالج بمثبطات مناعة قوية.", "Vasculitis: Immune attack on vessel walls causing rash, bleeding, joint pain, and kidney, lung, and nerve damage by vessel size; diagnosed by biopsy and antibodies, treated with strong immunosuppression."],
+      ["11) فحوصات الروماتيزم: سرعة ترسيب وبروتين سي التفاعلي للالتهاب، وعامل روماتويدي وأجسام مضادة، وحمض يوريك، وأشعة وموجات على المفصل، وسحب سائل المفصل عند الشك بعدوى أو نقرس.", "Rheumatology tests: ESR and CRP for inflammation, rheumatoid factor and antibodies, uric acid, joint X-ray and ultrasound, and joint fluid aspiration when infection or gout is suspected."],
+      ["12) أدوية ومتابعة: مضادات الالتهاب تخفف الألم وتضر المعدة والكلى والقلب، والكورتيزون سريع لكن آثاره كثيرة، ومثبطات المناعة تحتاج تحاليل دم وكبد ووقاية من عدوى وتطعيمات.", "Drugs and monitoring: Anti-inflammatory drugs ease pain but harm stomach, kidneys, and heart; steroids act fast with many effects; immunosuppressants need blood and liver tests, infection prevention, and vaccination."]
+      ]
+    }],
+    [/مسنين|geriatr|elderly/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي طب المسنين من وهن وسقوط وخرف وتعدد أدوية وأمراض مزمنة، مع تقييم شامل للوظيفة والاستقلالية وجودة الحياة.`,
+      examPoints: "• السقوط عند مسن علامة مرض لا حادث بسيط.\n• راجع أدوية المسن: كثير منها يسبب دوخة وسقوطًا.\n• الهذيان الحاد سبب عضوي حتى يثبت العكس.\n• قيم الوظيفة والاستقلالية لا المرض فقط.",
+      points: [
+      ["1) التقييم الشامل: أمراض مزمنة وأدوية ووظيفة يومية وذاكرة ومزاج وتغذية وبصر وسمع ودعم اجتماعي، لأن علاج المسن الناجح يقاس باستقلاليته وجودة حياته.", "Comprehensive assessment: Chronic diseases, drugs, daily function, memory, mood, nutrition, vision, hearing, and social support, because successful elderly care is measured by independence and quality of life."],
+      ["2) الوهن والسقوط: ضعف عضلات وبطء مشي وفقد وزن يزيد السقوط والكسور ودخول المستشفى، والوقاية بتمرين قوة وتوازن وبروتين كافٍ وفيتامين د وتأمين البيت ومراجعة أدوية.", "Frailty and falls: Muscle weakness, slow walking, and weight loss raise falls, fractures, and hospitalization; prevention is strength and balance exercise, enough protein, vitamin D, home safety, and drug review."],
+      ["3) تعدد الأدوية: أدوية كثيرة تتفاعل وتسبب دوخة وسقوطًا ونزيفًا واضطراب كلى، ومراجعة كل دواء وضرورته وجرعته بوظائف الكلى وإيقاف غير الضروري جزء أساسي من العلاج.", "Polypharmacy: Many drugs interact causing dizziness, falls, bleeding, and kidney disturbance; reviewing each drug, its need, and dose by kidney function, and stopping unnecessary ones, is essential treatment."],
+      ["4) الخرف: تدهور ذاكرة وإدراك تدريجي يعيق الحياة اليومية، ألزهايمر أشيعه، ويحتاج استبعاد قصور درقية ونقص ب12 واكتئاب، ودعم أسرة وبيئة آمنة وأدوية مختارة.", "Dementia: Gradual memory and cognition decline impairing daily life, Alzheimer commonest; exclude thyroid failure, B12 deficiency, and depression. Needs family support, safe environment, and selected drugs."],
+      ["5) الهذيان: اضطراب وعي حاد متقلب عند مسن بسبب عدوى أو جفاف أو دواء أو ألم، وهو طارئ يعالج سببه، وكثيرًا ما يكون العرض الوحيد لالتهاب بول أو صدر.", "Delirium: Acute fluctuating consciousness in an elderly person from infection, dehydration, drugs, or pain; an emergency treated by its cause, often the only sign of urine or chest infection."],
+      ["6) سلس البول والإمساك: أسباب متعددة من أدوية وبروستاتا وضعف عضلات حوض وقلة حركة، ويعالجان بعلاج السبب وتدريب مثانة وألياف وسوائل وحركة، لا بقسطرة دائمة إلا لضرورة.", "Incontinence and constipation: Multiple causes including drugs, prostate, weak pelvic muscles, and immobility; treated by cause, bladder training, fiber, fluids, and movement, not permanent catheter unless necessary."],
+      ["7) أمراض مزمنة متعددة: قلب وسكري وضغط وكلى ومفاصل معًا، وأهداف العلاج توازن بين ضبط الأرقام وتجنب هبوط سكر وضغط وسقوط، فالأقل قد يكون أفضل عند الوهن.", "Multiple chronic diseases: Heart, diabetes, pressure, kidney, and joint disease together; treatment goals balance controlling numbers against avoiding low sugar, low pressure, and falls. Less may be better in frailty."],
+      ["8) التغذية وسوءها: فقد شهية وأسنان سيئة واكتئاب ووحدة تسبب نقص وزن وبروتين وفيتامينات، ويقيم الوزن والشهية والبلع، ويعالج بأسبابها ومكملات ووجبات صغيرة غنية.", "Nutrition and malnutrition: Poor appetite, bad teeth, depression, and loneliness cause weight, protein, and vitamin loss; assess weight, appetite, and swallowing, treat causes with supplements and small rich meals."],
+      ["9) كسور الورك وهشاشة العظام: سقوط بسيط يكسر وركًا هشًا ويهدد الاستقلال والحياة، والجراحة المبكرة والتأهيل والحركة السريعة وعلاج الهشاشة تمنع مضاعفات الرقاد.", "Hip fracture and osteoporosis: A minor fall breaks a fragile hip threatening independence and life; early surgery, rehabilitation, rapid mobilization, and osteoporosis treatment prevent bed-rest complications."],
+      ["10) الاكتئاب والوحدة: فقد شريك وأمراض مزمنة وعزلة تسبب اكتئابًا يقلد الخرف بضعف تركيز وذاكرة، ويعالج بدعم اجتماعي ونشاط وعلاج نفسي ودوائي عند الحاجة.", "Depression and loneliness: Partner loss, chronic disease, and isolation cause depression mimicking dementia with poor concentration and memory; treated with social support, activity, psychotherapy, and drugs when needed."],
+      ["11) نهاية الحياة والرعاية التلطيفية: تخفيف ألم وضيق نفس وقلق واحترام رغبات المريض المسبقة في الإنعاش والعناية المركزة، ودعم الأسرة قبل الوفاة وبعدها.", "End of life and palliative care: Relieve pain, breathlessness, and anxiety and respect advance wishes on resuscitation and intensive care, supporting family before and after death."],
+      ["12) الوقاية عند المسن: تطعيم إنفلونزا والتهاب رئوي وحزام ناري، وفحص بصر وسمع وضغط وسكري، وترك تدخين وحركة يومية، وهي تحفظ الاستقلال سنوات.", "Prevention in old age: Influenza, pneumonia, and shingles vaccination, vision, hearing, pressure, and sugar checks, no smoking, and daily movement preserve independence for years."]
+      ]
+    }],
+    [/عضلات و عظام|عضلي هيكلي|musculoskeletal|orthoped/i, {
+      summary: `قسم ${title} من كتاب ${book.title} يغطي العظام والمفاصل والعضلات من كسور وخشونة وآلام ظهر وإصابات رياضية، مع علامات الخطر العصبية والوعائية.`,
+      examPoints: "• ألم ظهر مع ضعف ساق أو احتباس بول: طارئ.\n• كسر مفتوح: تغطية معقمة ومضاد وجراحة عاجلة.\n• مفصل مخلوع: رد سريع بعد أشعة وتسكين.\n• ألم عظم ليلي وفقد وزن: استبعد ورمًا.",
+      points: [
+      ["1) تركيب الجهاز: عظام تدعم وتحمي وتخزن كالسيوم وتنتج دمًا بنخاعها، وغضروف يمتص الصدمات بالمفاصل، وعضلات وأوتار وأربطة تحرك وتثبت، وأعصاب وأوعية تغذي الكل.", "System structure: Bones support, protect, store calcium, and make blood in marrow; cartilage absorbs joint shock; muscles, tendons, and ligaments move and stabilize; nerves and vessels supply all."],
+      ["2) الكسور: ألم وتورم وتشوه وعدم قدرة على الاستخدام، وتقيم الدورة والإحساس والحركة أسفل الكسر، وتعالج برد وتثبيت بجبيرة أو جراحة ومسكنات وحركة مبكرة للمفاصل المجاورة.", "Fractures: Pain, swelling, deformity, and inability to use; assess circulation, sensation, and movement below the fracture. Treated by reduction and splint or surgery, analgesia, and early neighboring-joint movement."],
+      ["3) كسر مفتوح ومتلازمة الحيز: عظم ظاهر من جرح يحتاج تغطية معقمة ومضادًا وجراحة عاجلة، وألم شديد يزيد بمد العضلة مع تورم مشدود يعني ضغط حيز يهدد العضلة ويحتاج فتحًا فوريًا.", "Open fracture and compartment syndrome: Bone showing through a wound needs sterile cover, antibiotics, and urgent surgery; severe pain on muscle stretch with tense swelling means compartment pressure threatening muscle, needing immediate release."],
+      ["4) خلع المفصل: خروج عظم من مكانه بألم وتشوه وعدم حركة، ويرد سريعًا بعد أشعة وتسكين أو تخدير ثم يثبت ويؤهل، وخلع الورك طارئ لخطر موت رأس الفخذ.", "Joint dislocation: Bone out of place with pain, deformity, and no movement; reduced promptly after X-ray and analgesia or sedation, then immobilized and rehabilitated. Hip dislocation is an emergency risking femoral head death."],
+      ["5) ألم الظهر: أغلبه عضلي ميكانيكي يتحسن بحركة ومسكنات وعلاج طبيعي، وعلامات الخطر ضعف ساق أو تنميل منطقة السرج أو احتباس بول أو حمى أو فقد وزن وتحتاج أشعة عاجلة.", "Back pain: Mostly muscular mechanical, improving with movement, analgesics, and physiotherapy. Danger signs are leg weakness, saddle numbness, urine retention, fever, or weight loss, needing urgent imaging."],
+      ["6) انزلاق غضروفي وعرق النسا: ضغط قرص فقري على جذر عصب يسبب ألمًا يمتد بالساق وتنميلًا وضعفًا، ويتحسن غالبًا تحفظيًا، والجراحة لضعف متقدم أو احتباس بول أو ألم مستعصٍ.", "Disc prolapse and sciatica: Disc pressure on a nerve root causes leg pain, numbness, and weakness, usually improving conservatively; surgery for progressive weakness, urine retention, or intractable pain."],
+      ["7) خشونة والتهاب مفاصل: الخشونة تآكل غضروف بألم مجهود، والالتهابي المناعي تيبس صباحي طويل وتورم، والإنتاني مفصل ساخن واحد طارئ، والتفرقة توجه العلاج جذريًا.", "Osteoarthritis and arthritis: Osteoarthritis is cartilage wear with effort pain; immune inflammatory gives long morning stiffness and swelling; septic is one hot joint emergency. Distinction directs treatment radically."],
+      ["8) إصابات رياضية: التواء أربطة وتمزق عضلات وغضروف هلالي بالركبة ووتر أخيل، وتعالج براحة وثلج ورفع وضغط ثم تأهيل تدريجي، والتمزق الكامل أو عدم ثبات المفصل قد يحتاج جراحة.", "Sports injuries: Ligament sprains, muscle tears, knee meniscus, and Achilles tendon; treated with rest, ice, elevation, compression, then graded rehabilitation. Complete tears or joint instability may need surgery."],
+      ["9) هشاشة العظام: نقص كثافة يجعل كسر الورك والفقرات والمعصم من سقوط بسيط، وتقاس بكثافة العظم وتعالج بكالسيوم وفيتامين د وحركة وأدوية بناء أو منع تكسير.", "Osteoporosis: Low density makes hip, spine, and wrist fracture from minor falls; measured by bone density, treated with calcium, vitamin D, exercise, and bone-building or anti-breakdown drugs."],
+      ["10) عدوى العظام والمفاصل: التهاب عظم بكتيري بألم وحمى قد يصبح مزمنًا بناسور، والتهاب مفصل إنتاني يدمر الغضروف سريعًا، وكلاهما يحتاج مضادات طويلة وتصريفًا جراحيًا غالبًا.", "Bone and joint infection: Bacterial osteomyelitis with pain and fever may become chronic with sinus; septic arthritis rapidly destroys cartilage. Both need long antibiotics and usually surgical drainage."],
+      ["11) أورام العظام: ألم عظم ليلي مستمر وكتلة وفقد وزن عند شاب أو مسن علامات إنذار، وتشخص بأشعة ورنين وخزعة قبل أي جراحة، وعلاجها جراحة وكيميائي حسب النوع.", "Bone tumors: Persistent night bone pain, lump, and weight loss in young or old are warning signs; diagnosed by X-ray, MRI, and biopsy before any surgery, treated by surgery and chemotherapy by type."],
+      ["12) التأهيل والوقاية: حركة مبكرة وعلاج طبيعي يقوي العضلات ويعيد المفصل، ووزن صحي وحذاء مناسب وتدريب صحيح يمنع إصابات وخشونة، والرقاد الطويل يضعف العظم والعضلة والرئة.", "Rehabilitation and prevention: Early movement and physiotherapy strengthen muscles and restore joints; healthy weight, proper shoes, and correct training prevent injury and osteoarthritis. Long bed rest weakens bone, muscle, and lungs."]
+      ]
+    }],
     [/قلب|أوعية|cardio/i, {
       summary: `قسم ${title} من كتاب ${book.title} يركز على وظيفة القلب كمضخة، والدورة القلبية، وتنظيم ضغط الدم وحجم الدم الذي يضخه القلب في الدقيقة. أهم المفاهيم هي حجم الضربة، ومعدل ضربات القلب، والمقاومة الطرفية، ودور الجهاز العصبي الذاتي والهرمونات في ضبط الضغط. فهم العلاقة بين الحمل القبلي والحمل البعدي وقوة الانقباض يساعد على تفسير فشل القلب وارتفاع ضغط الدم والصدمة.`,
       examPoints: "• الناتج القلبي = حجم الضربة × معدل ضربات القلب.\n• ضغط الدم = الناتج القلبي × المقاومة الطرفية الكلية.\n• زيادة الحمل القبلي تزيد حجم الضربة حتى حد معين (قانون فرانك-ستارلينج).\n• تنشيط الجهاز السمبثاوي يزيد المعدل وقوة الانقباض ويضيق الأوعية."
@@ -1244,7 +1616,7 @@ function generateSectionSummary(book, section) {
     [/قلب|أوعية|cardio/i, `
 
 شرح شامل لنقاط القسم:
-1) عضلة القلب والدورة القلبية: ينقبض الأذينان أولًا ثم البطينان، وتفتح الصمامات وتغلق حسب فرق الضغط بين الحجرات والأوعية الكبيرة. الصمامان الأذينيان البطينيان يمنعان Back الدم للأذينين، والصمامان الأبهري والرئوي يمنعان Backه للبطينين. أصوات القلب تنتج عن غلق الصمامات، وأي نفخة تعني غالبًا اضطرابًا في تدفق الدم عبر صمام ضيق أو مرتجع.
+1) عضلة القلب والدورة القلبية: ينقبض الأذينان أولًا ثم البطينان، وتفتح الصمامات وتغلق حسب فرق الضغط بين الحجرات والأوعية الكبيرة. الصمامان الأذينيان البطينيان يمنعان رجوع الدم للأذينين، والصمامان الأبهري والرئوي يمنعان رجوعه للبطينين. أصوات القلب تنتج عن غلق الصمامات، وأي نفخة تعني غالبًا اضطرابًا في تدفق الدم عبر صمام ضيق أو مرتجع.
 2) الناتج القلبي وحجم الضربة: حجم الضربة هو الفرق بين حجم البطين في نهاية الانبساط وحجمه في نهاية الانقباض. يزداد بزيادة الحمل القبلي وقوة الانقباض، ويقل بزيادة الحمل البعدي الشديد. معدل ضربات القلب يتحكم فيه الجهاز العصبي الذاتي: السمبثاوي يسرع ويقوي، والباراسمبثاوي عبر العصب الحائر يبطئ.
 3) ضغط الدم وتنظيمه: يعتمد على الناتج القلبي والمقاومة الطرفية. على المدى القصير تنظم مستقبلات الضغط في الشريان السباتي والأبهري الضغط لحظة بلحظة، وعلى المدى الطويل تتحكم الكلى في حجم السوائل ونظام الرينين-أنجيوتنسين-ألدوستيرون. ارتفاع الضغط المزمن يجهد القلب ويضر المخ والكلى والعين.
 4) الدورة التاجية وإقفار القلب: عضلة القلب تتغذى من الشرايين التاجية، وأغلب تدفقها يحدث أثناء الانبساط. ضيق هذه الشرايين يسبب ذبحة عند المجهود، وانسدادها المفاجئ بجلطة يسبب احتشاءً يموت فيه جزء من العضلة ما لم يعاد فتح الشريان بسرعة. الألم النموذجي ضاغط خلف عظمة القص وينتشر للذراع أو الفك مع عرق وغثيان.
@@ -1391,6 +1763,11 @@ function generateSectionSummary(book, section) {
 6) Exam links: Questions usually connect a distinctive symptom to a mechanism, test, or specific treatment, so learn causal relationships, not isolated facts.`;
 
   function expand(content) {
+    if (content.points) {
+      let mixed = content.summary;
+      for (const [arabic, english] of content.points) mixed += "\n\n" + arabic + "\n" + english;
+      return { summary: mixed, examPoints: content.examPoints };
+    }
     let extra = genericExpansion;
     for (const [pattern, text] of expansions) if (pattern.test(title)) { extra = text; break; }
     let english = genericEnglish;
@@ -1467,7 +1844,7 @@ function generateSectionSummary(book, section) {
   const genericDeep = [
     ["7) التشريح والعلاقات: مكان العضو وعلاقته بما حوله يفسر انتشار الألم والمضاعفات وطريقة الفحص والجراحة، فالألم قد يظهر بعيدًا عن مصدره عبر مسارات عصبية مشتركة.", "Anatomy and relations: An organ's position and neighbors explain pain radiation, complications, examination, and surgery; pain may appear far from its source through shared nerve pathways."],
     ["8) الفسيولوجيا والتنظيم: الجسم يحافظ على توازنه بحلقات تغذية راجعة عصبية وهرمونية، وفهم التنظيم الطبيعي يكشف أين انكسر التوازن في المرض وكيف يصلحه العلاج.", "Physiology and regulation: The body keeps balance through nervous and hormonal feedback loops; understanding normal regulation reveals where balance broke in disease and how treatment restores it."],
-    ["9) الباثولوجيا الخلوية: إصابة الخلية قد تكون قابلة للBack بالتورم والتراكمات، أو لا رجعة فيها بالموت الخلوي المبرمج أو النخر، والالتهاب استجابة دفاعية قد تدمر النسيج إذا أفرطت أو طالت.", "Cellular pathology: Cell injury may be reversible with swelling and accumulations, or irreversible by apoptosis or necrosis; inflammation is a defense that damages tissue when excessive or prolonged."],
+    ["9) الباثولوجيا الخلوية: إصابة الخلية قد تكون قابلة للرجوع بالتورم والتراكمات، أو لا رجعة فيها بالموت الخلوي المبرمج أو النخر، والالتهاب استجابة دفاعية قد تدمر النسيج إذا أفرطت أو طالت.", "Cellular pathology: Cell injury may be reversible with swelling and accumulations, or irreversible by apoptosis or necrosis; inflammation is a defense that damages tissue when excessive or prolonged."],
     ["10) الفحص السريري المنظم: معاينة ثم جس ثم قرع ثم سماع، بترتيب ثابت لا ينسى شيئًا، ومقارنة الناحيتين دائمًا. الفحص الجيد يضيق الاحتمالات قبل أي تحليل ويوجه الفحوصات بدقة.", "Systematic examination: Inspection, palpation, percussion, then auscultation, in fixed order missing nothing, always comparing both sides. Good examination narrows possibilities before any test and directs investigations precisely."],
     ["11) قراءة الفحوصات: قارن النتيجة بالمعدل الطبيعي وبأعراض المريض، وانتبه للاتجاه عبر الزمن لا لرقم واحد، وللأدوية والحالات التي تفسد النتيجة. الفحص لا يعالج وحده بل يجيب سؤالًا محددًا.", "Reading tests: Compare results with reference ranges and the patient's symptoms, watch trends over time not single numbers, and note drugs and conditions that distort results. A test answers a specific question; it does not treat by itself."],
     ["12) خطة العلاج والمتابعة: حدد هدف العلاج ومدته وعلامات نجاحه وخطة بديلة عند الفشل، وراجع الأدوية وتفاعلاتها وحالة الكلى والكبد، واشرح للمريض علامات الخطر وموعد المراجعة.", "Treatment plan and follow-up: Define treatment goals, duration, success signs, and a backup plan, review drugs, interactions, kidney and liver state, and explain danger signs and review timing to the patient."]
@@ -1594,22 +1971,18 @@ document.addEventListener("click", async (event) => {
   if (action === "generate-summary") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!book || !section) return;
-    const generated = generateSectionSummary(book, section);
-    section.summary = generated.summary;
-    section.examPoints = generated.examPoints;
-    saveData(); render(); toast("Section summary generated from the book."); return;
+    ensureSectionSummary(book, section);
+    delete section.summaryFailedAt;
+    toast("Preparing summary...");
+    await startSummaryJob(book, section, true);
+    render(); return;
   }
 
   /* القسم: ملخص وPDF */
   if (action === "save-summary" || action === "save-pdf") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!book || !section) return;
-    if (!section.summary) {
-      const generated = generateSectionSummary(book, section);
-      section.summary = generated.summary;
-      section.examPoints = generated.examPoints;
-      saveData();
-    }
+    await waitForSummary(book, section);
     const overlay = document.createElement("div");
     overlay.className = "pdf-overlay";
     overlay.innerHTML = `
@@ -1717,6 +2090,7 @@ document.addEventListener("click", async (event) => {
     const count = 20;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
+    await waitForSummary(book, section);
     toast("Preparing the quiz from the summary...");
     const aiQuestions = await aiGenerateFromSummary(section, "quiz", book);
     const generated = aiQuestions
@@ -1795,6 +2169,7 @@ document.addEventListener("click", async (event) => {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
     if (section.cases.length < 10) {
+      await waitForSummary(book, section);
       toast("Preparing clinical cases...");
       const aiCases = await aiGenerateFromSummary(section, "cases", book);
       if (aiCases) {
@@ -1856,7 +2231,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=109", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=110", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

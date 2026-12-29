@@ -1,13 +1,13 @@
-const CACHE_NAME = "intern-doctor-v109";
+const CACHE_NAME = "intern-doctor-v110";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=109",
-  "./generate.js?v=109",
-  "./pdf.js?v=109",
-  "./app.js?v=109",
-  "./terms.js?v=109",
-  "./firebase-config.js?v=109",
+  "./styles.css?v=110",
+  "./generate.js?v=110",
+  "./pdf.js?v=110",
+  "./app.js?v=110",
+  "./terms.js?v=110",
+  "./firebase-config.js?v=110",
   "./manifest.webmanifest",
   "./icon.svg"
 ];

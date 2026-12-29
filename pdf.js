@@ -29,11 +29,28 @@
     ctx.closePath();
   }
 
+  function cleanText(text) {
+    return String(text || "")
+      .replace(/```[a-z]*\n?/gi, "")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/__([^_]+)__/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/^\s*(\d+)\.\s+/gm, "$1) ")
+      .trim();
+  }
   function renderPages(book, section) {
     const measure = document.createElement("canvas").getContext("2d");
+    let summary = cleanText(section.summary);
+    let keyPoints = cleanText(section.examPoints);
+    const embedded = summary.match(/(?:^|\n)\s*(?:Key Points|نقاط هامة)\s*:?\s*\n([\s\S]*)$/i);
+    if (embedded) {
+      summary = summary.slice(0, embedded.index).trim();
+      if (!keyPoints) keyPoints = embedded[1].trim();
+    }
     const blocks = [
-      { heading: "Section Summary", text: section.summary || "", rtl: true },
-      { heading: "Key Points", text: section.examPoints || "", rtl: true }
+      { heading: "Section Summary", text: summary, rtl: true },
+      ...(keyPoints ? [{ heading: "Key Points", text: keyPoints, rtl: true }] : [])
     ];
 
     const pages = [];
@@ -69,17 +86,20 @@
         ctx.direction = "rtl";
         ctx.font = "bold 50px Arial, sans-serif";
         const titleLines = wrapLines(ctx, section.title, W - margin * 2);
-        let ty = 162;
-        for (const line of titleLines.slice(0, 2)) { ctx.fillText(line, W / 2, ty); ty += 60; }
+        let ty = titleLines.length > 1 ? 150 : 172;
+        for (const line of titleLines.slice(0, 2)) { ctx.fillText(line, W / 2, ty); ty += 56; }
         if (section.titleEn) {
           ctx.direction = "ltr";
-          ctx.font = "32px Arial, sans-serif";
-          ctx.fillText(section.titleEn, W / 2, ty + 2);
+          ctx.font = "30px Arial, sans-serif";
+          const enLines = wrapLines(ctx, section.titleEn, W - margin * 2);
+          ctx.fillText(enLines[0] || "", W / 2, ty + 2);
+          ty += 40;
           ctx.direction = "rtl";
         }
-        ctx.font = "34px Arial, sans-serif";
+        ctx.font = "30px Arial, sans-serif";
         ctx.fillStyle = "rgba(255,255,255,.9)";
-        ctx.fillText(book.title, W / 2, 312);
+        const bookLines = wrapLines(ctx, book.title, W - margin * 2);
+        ctx.fillText(bookLines.slice(0, 2).join(" "), W / 2, Math.min(316, ty + 34));
         y = 420;
       } else {
         ctx.fillStyle = "#0e7c74";
@@ -112,7 +132,9 @@
       for (const line of lines) {
         if (y > H - 130) newPage(false);
         if (line) {
-          const latin = (line.match(/[A-Za-z]/g) || []).length > (line.match(/[\u0600-\u06FF]/g) || []).length;
+          const arabicCount = (line.match(/[\u0600-\u06FF]/g) || []).length;
+          const firstLetter = line.trim().replace(/^\d+\)\s*/, "").charAt(0);
+          const latin = arabicCount === 0 || (!/[\u0600-\u06FF]/.test(firstLetter) && (line.match(/[A-Za-z]/g) || []).length > arabicCount * 2);
           const isPoint = /^\d+\)/.test(line.trim()) || line.trim().startsWith("•");
           ctx.font = isPoint ? "bold 33px Arial, sans-serif" : "33px Arial, sans-serif";
           ctx.fillStyle = isPoint ? "#0b4f4a" : "#243b39";
