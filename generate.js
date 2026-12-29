@@ -215,7 +215,7 @@
   }
   function bankFor(title) {
     for (const [pattern, bank] of BANKS) if (pattern.test(title || "")) return bank;
-    return GENERIC;
+    return null; // never generic: unmatched sections get no local fallback
   }
   function shuffle(list) {
     const copy = [...list];
@@ -227,21 +227,33 @@
   }
 
   const TERM_CATEGORIES = [
-    [/قلب|أوعية|cardio/i, ["قلب و أوعية"]],
-    [/تنفسي|رئة|respir|pulm/i, ["جهاز تنفسي"]],
-    [/كلى|مسالك|renal|kidney/i, ["كلى و مسالك"]],
-    [/هضمي|كبد|gastro|hepat/i, ["جهاز هضمي و كبد"]],
-    [/غدد|سكري|هرمون|endocrin|diabet/i, ["غدد و سكري"]],
-    [/عصبي|مخ|أعصاب|neuro/i, ["مخ و أعصاب"]],
-    [/دم|مناعة|hemat|immun/i, ["دم و مناعة"]],
-    [/معدية|عدوى|ميكروب|infect/i, ["أمراض معدية", "دم و مناعة"]]
+    [/قلب|أوعية|cardio/i, ["Cardiovascular"]],
+    [/تنفسي|رئة|respir|pulm/i, ["Respiratory system", "Respiratory"]],
+    [/كلى|مسالك|renal|kidney/i, ["Kidney and Urinary"]],
+    [/هضمي|كبد|gastro|hepat/i, ["Digestive and Liver"]],
+    [/غدد|سكري|هرمون|endocrin|diabet/i, ["Endocrine and Diabetes"]],
+    [/عصبي|مخ|أعصاب|neuro/i, ["Brain and Nerves", "Nervous system"]],
+    [/دم|مناعة|hemat|immun/i, ["Blood and Immunity"]],
+    [/معدية|عدوى|ميكروب|infect/i, ["Infection", "Blood and Immunity"]],
+    [/جلد|dermat/i, ["Dermatology"]],
+    [/نفسي|psychiatr/i, ["Psychiatry"]],
+    [/عيون|ophthalm/i, ["Special Senses"]],
+    [/أنف|أذن|حنجرة|\bent\b/i, ["Special Senses"]],
+    [/نساء|توليد|أطفال|obstetric|gynaec|paediatr|pediatr/i, ["Pediatrics and Gynecology"]],
+    [/جراحة|surgery|surgical/i, ["Surgery and Emergency"]],
+    [/أورام|oncolog/i, ["Oncology"]],
+    [/عضلات|عظام|musculoskelet/i, ["Musculoskeletal"]],
+    [/أشعة|radiolog/i, ["Radiology"]],
+    [/أدوية|pharmacolog/i, ["Pharmacology"]],
+    [/تشريح|anatomy/i, ["Anatomy"]]
   ];
   function termQuestions(section, needed, existing) {
     const terms = (window.SEED_TERMS || []).map((t) => Array.isArray(t) ? { en: t[0], ar: t[1], category: t[2] } : t);
     let categories = [];
     for (const [pattern, cats] of TERM_CATEGORIES) if (pattern.test(section.title || "")) categories = cats;
-    const pool = shuffle(terms.filter((t) => !categories.length || categories.includes(t.category)));
-    const rest = shuffle(terms.filter((t) => !pool.includes(t)));
+    if (!categories.length) return [];
+    const pool = shuffle(terms.filter((t) => categories.includes(t.category)));
+    const rest = [];
     const forms = [
       (t) => `مريض يوصف حالته بمصطلح ${t.en}. المعنى الأدق للمصطلح:`,
       (t) => `في تقرير طبي ورد مصطلح ${t.en}. المقصود به تحديدًا:`,
@@ -267,7 +279,8 @@
 
   window.generateSectionQuestions = function (section, count, extraExisting) {
     const existing = new Set([...(section.questions || []).map((q) => q.text), ...(extraExisting || [])]);
-    const bank = [...hardFor(section.title), ...bankFor(section.title).questions].filter((q) => !existing.has(q.text));
+    const matched = bankFor(section.title);
+    const bank = [...hardFor(section.title), ...(matched ? matched.questions : [])].filter((q) => !existing.has(q.text));
     const hardCount = hardFor(section.title).filter((q) => !existing.has(q.text)).length;
     const picked = [...shuffle(bank.slice(0, hardCount)), ...shuffle(bank.slice(hardCount))].slice(0, count);
     const filled = picked.map((q) => shuffle([...q.options].map((option, i) => ({ option, correct: i === q.answer }))).reduce((acc, item, i) => { acc.options.push(item.option); if (item.correct) acc.answer = i; return acc; }, { ...q, options: [], answer: 0 }))
@@ -276,7 +289,9 @@
   };
   window.generateSectionCases = function (section, count) {
     const existing = new Set((section.cases || []).map((c) => c.title));
-    const bank = bankFor(section.title).cases.filter((c) => !existing.has(c.title));
+    const matched = bankFor(section.title);
+    if (!matched) return [];
+    const bank = matched.cases.filter((c) => !existing.has(c.title));
     return shuffle(bank).slice(0, count).map((c) => ({ ...c }));
   };
 })();

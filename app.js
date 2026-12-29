@@ -23,6 +23,7 @@ let syncState = "local"; // local | syncing | synced | offline
 let termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
 let quizState = null;
 let pickedCaseIds = null;
+let termSearchTimer = null;
 const summaryJobs = new Map(); // bookId:sectionId -> Promise (memory only, never saved)
 const SUMMARY_VERSION = 3;
 
@@ -136,43 +137,62 @@ function loadScript(src) {
   });
 }
 
-async function initCloud(username, password, isRegister) {
-  if (!cloud.config) { syncState = "local"; updateSyncChip(); return; }
-  if (!navigator.onLine) { syncState = "offline"; updateSyncChip(); return; }
+async function ensureFirebase() {
+  if (!window.firebase) {
+    const base = "https://www.gstatic.com/firebasejs/10.12.2/";
+    await loadScript(base + "firebase-app-compat.js");
+    await loadScript(base + "firebase-auth-compat.js");
+    await loadScript(base + "firebase-firestore-compat.js");
+  }
+  if (!firebase.apps.length) firebase.initializeApp(cloud.config);
+  cloud.auth = firebase.auth();
+  cloud.db = firebase.firestore();
+}
+// Firebase first when online. Returns:
+//  { ok:true, isNewUser } | { ok:false, code } | null (no config / offline / network: caller falls back to local)
+async function cloudAuth(username, password, isRegister) {
+  if (!cloud.config || !navigator.onLine) return null;
   try {
     syncState = "syncing"; updateSyncChip();
-    if (!window.firebase) {
-      const base = "https://www.gstatic.com/firebasejs/10.12.2/";
-      await loadScript(base + "firebase-app-compat.js");
-      await loadScript(base + "firebase-auth-compat.js");
-      await loadScript(base + "firebase-firestore-compat.js");
-    }
-    if (!firebase.apps.length) firebase.initializeApp(cloud.config);
-    cloud.auth = firebase.auth();
-    cloud.db = firebase.firestore();
-
-    // كل username له حساب Auth خاص بيه، وبالتالي uid خاص بيه.
+    await ensureFirebase();
     const email = `${username.toLowerCase()}@intern-doctor.app`;
-    let credential;
-    try {
-      credential = await cloud.auth.signInWithEmailAndPassword(email, password);
-    } catch (error) {
-      if (isRegister || error.code === "auth/user-not-found" || error.code === "auth/invalid-credential") {
-        credential = await cloud.auth.createUserWithEmailAndPassword(email, password);
-      } else {
-        throw error;
-      }
-    }
+    const credential = isRegister
+      ? await cloud.auth.createUserWithEmailAndPassword(email, password)
+      : await cloud.auth.signInWithEmailAndPassword(email, password);
     cloud.uid = credential.user.uid;
     cloud.username = username;
-    await writeRegistry(username, !!(credential.additionalUserInfo && credential.additionalUserInfo.isNewUser));
+    return { ok: true, isNewUser: !!(credential.additionalUserInfo && credential.additionalUserInfo.isNewUser) };
+  } catch (error) {
+    console.warn("Cloud auth failed:", error);
+    if (error.code === "auth/network-request-failed" || !navigator.onLine) return null;
+    return { ok: false, code: error.code || "auth/unknown" };
+  }
+}
+let syncWarned = false;
+async function syncCloudData(username, isNewUser) {
+  if (!cloud.uid || cloud.username !== username) return;
+  try {
+    await writeRegistry(username, isNewUser);
     await pullFromCloud();
+    syncWarned = true; // syncCloudData shows the single warning toast
     await pushToCloud();
+    if (syncState !== "synced") throw new Error("push failed");
   } catch (error) {
     console.warn("Database sync failed:", error);
     syncState = navigator.onLine ? "local" : "offline";
     updateSyncChip();
+    toast("Cloud sync failed. Your data is saved on this device only.");
   }
+}
+async function initCloud(username, password, isRegister) {
+  const result = await cloudAuth(username, password, isRegister);
+  if (result && result.ok) { await syncCloudData(username, result.isNewUser); return; }
+  if (result && !result.ok) {
+    syncState = "local"; updateSyncChip();
+    toast("Cloud sync failed. This username may already exist with a different password.");
+    return;
+  }
+  syncState = navigator.onLine ? "local" : "offline"; updateSyncChip();
 }
 
 async function writeRegistry(username, isNewUser) {
@@ -227,6 +247,7 @@ async function pushToCloud() {
     console.warn("Database upload failed:", error);
     syncState = navigator.onLine ? "local" : "offline";
     updateSyncChip();
+    if (!syncWarned) { syncWarned = true; toast("Cloud sync failed. Your data is saved on this device only."); }
   }
 }
 
@@ -276,8 +297,9 @@ function completeBookSections() {
   let changed = false;
   (userData.books || []).forEach((book) => {
     (book.sections || []).forEach((sec) => { if (sec.title === "الجلد") sec.title = "الجلدية"; });
-    const titles = autoBookSections(book.title);
     if (book.sectionsVersion === 2) return;
+    const titles = autoBookSections(book.title);
+    if (!titles || !titles.length) { book.sectionsVersion = 2; changed = true; return; }
     const old = book.sections || [];
     book.sections = titles.map((title) => {
       const kept = old.find((sec) => sec.title === title);
@@ -398,37 +420,72 @@ async function handleAuth(event) {
     errorEl.textContent = "Password must be at least 6 characters.";
     return;
   }
-
-  const users = readUsers();
   const isRegister = authMode === "register";
   if (isRegister && $("#auth-re-password").value !== password) {
     errorEl.textContent = "Password and re-password do not match.";
     return;
   }
-  if (isRegister) {
-    if (users[username]) { errorEl.textContent = "This username already exists. Please log in."; return; }
-    const salt = makeSalt();
-    users[username] = { salt, hash: await hashPassword(password, salt), createdAt: Date.now() };
-    writeUsers(users);
-  } else {
-    const record = users[username];
-    if (!record || record.hash !== await hashPassword(password, record.salt)) {
+
+  const users = readUsers();
+  const localRecord = users[username];
+  const localMatches = !!localRecord && localRecord.hash === await hashPassword(password, localRecord.salt);
+
+  // Online: Firebase decides first, so the same account works on any device.
+  const cloudResult = await cloudAuth(username, password, isRegister);
+  let cloudOk = false, cloudIsNew = false;
+  if (cloudResult && cloudResult.ok) {
+    cloudOk = true; cloudIsNew = cloudResult.isNewUser;
+  } else if (cloudResult && !cloudResult.ok) {
+    if (isRegister && cloudResult.code === "auth/email-already-in-use") {
+      errorEl.textContent = "This username already exists. Please log in.";
+      return;
+    }
+    if (!isRegister && localMatches) {
+      // Legacy local-only account: enter locally, then try to create the cloud account.
+      const created = await cloudAuth(username, password, true);
+      if (created && created.ok) { cloudOk = true; cloudIsNew = true; }
+      else {
+        setTimeout(() => toast("Cloud sync failed. This username may already exist with a different password."), 400);
+      }
+    } else if (isRegister && localRecord) {
+      errorEl.textContent = "This username already exists. Please log in.";
+      return;
+    } else {
       errorEl.textContent = "Incorrect username or password.";
+      return;
+    }
+  } else {
+    // Offline / no cloud config / network failure: local record decides.
+    if (isRegister) {
+      if (localRecord) { errorEl.textContent = "This username already exists. Please log in."; return; }
+    } else if (!localMatches) {
+      errorEl.textContent = navigator.onLine
+        ? "Incorrect username or password."
+        : "Incorrect username or password. Connect to the internet to log in on a new device.";
       return;
     }
   }
 
+  // Refresh the local cache record so offline login keeps working on this device.
+  if (!localMatches) {
+    const salt = makeSalt();
+    users[username] = { salt, hash: await hashPassword(password, salt),
+      createdAt: localRecord?.createdAt || Date.now() };
+    writeUsers(users);
+  }
+
   currentUser = username;
   userData = loadLocalData(username);
-  saveLocalData(); // كاش محلي منفصل لكل username من أول دخول
+  saveLocalData();
   localStorage.setItem(LS_SESSION, username);
-  termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false };
+  termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false, limit: 100 };
   quizState = null;
   pickedCaseIds = null;
   viewStack = []; history.replaceState({ view: "home" }, "", "#home");
   view = { name: "home" };
   render();
-  initCloud(username, password, isRegister);
+  if (cloudOk) syncCloudData(username, cloudIsNew);
+  else if (!cloudResult) initCloud(username, password, isRegister);
 }
 
 async function logout() {
@@ -548,6 +605,10 @@ function termCard(term) {
 }
 function renderTerms() {
   const terms = filteredTerms();
+  const all = allTerms();
+  const counts = {};
+  all.forEach((term) => { counts[term.category] = (counts[term.category] || 0) + 1; });
+  const categories = ["All", ...Object.keys(counts)];
   if (termState.flashIndex >= terms.length) termState.flashIndex = 0;
   const flashTerm = terms[termState.flashIndex];
   return `<div class="terms-view">
@@ -564,9 +625,9 @@ function renderTerms() {
         </div>
       </div>
       <div class="chips">
-        ${termCategories().map((category) => `
+        ${categories.map((category) => `
           <button class="chip-btn ${termState.category === category ? "active" : ""}"
-            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category === "All" ? "All" : category)} (${category === "All" ? allTerms().length : allTerms().filter((term) => term.category === category).length})</button>`).join("")}
+            data-action="term-category" data-category="${escapeHtml(category)}">${escapeHtml(category)} (${category === "All" ? all.length : counts[category] || 0})</button>`).join("")}
       </div>
       <div class="form-row mode-row">
         <button class="btn ghost" data-action="term-mode" data-mode="list">List</button>
@@ -604,7 +665,8 @@ function renderTerms() {
       : `<section class="card empty">No matching terms.</section>`}
     ` : `
       ${terms.length
-        ? `<section class="grid cards" style="margin-top:16px">${terms.map(termCard).join("")}</section>`
+        ? `<section class="grid cards" style="margin-top:16px">${terms.slice(0, termState.limit || 100).map(termCard).join("")}</section>
+           ${terms.length > (termState.limit || 100) ? `<button class="btn block ghost" style="margin-top:14px" data-action="terms-more">Show More</button>` : ""}`
         : `<section class="card empty" style="margin-top:16px">No matching terms.</section>`}
     `}
   </div>`;
@@ -661,7 +723,7 @@ function renderBook() {
 
 function caseCard(item, showSource = false) {
   return `<article class="card">
-    <h3>${escapeHtml(item.title)}</h3>
+    <h3>${escapeHtml(item.title)}${item.titleEn ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(item.titleEn)}</span>` : ""}</h3>
     ${showSource ? `<p>${escapeHtml(item.bookTitle)} · ${escapeHtml(item.sectionTitle)}</p>` : ""}
     <div class="case-story">${escapeHtml(item.story)}${item.storyEn ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(item.storyEn)}</span>` : ""}</div>
     ${item.questions ? `<div class="details-box"><strong>Case Questions</strong>\n${escapeHtml(item.questions)}</div>` : ""}
@@ -775,16 +837,16 @@ function renderArchiveTest() {
     ${test.questions.map((question, i) => `
       <section class="panel" style="margin-top:16px">
         <strong>Question ${i + 1} of ${test.questions.length}</strong>
-        <h3 style="line-height:1.8">${escapeHtml(question.text)}</h3>
+        <h3 style="line-height:1.8">${bilingualLine(question.text, question.textEn)}</h3>
         ${question.options.map((option, optionIndex) => {
           let cls = "";
           if (optionIndex === question.answer) cls = "correct";
           else if (test.answers[i] === optionIndex) cls = "wrong";
-          return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${escapeHtml(option)}${optionIndex === question.answer ? " ✓" : test.answers[i] === optionIndex ? " ✗" : ""}</div>`;
+          return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${bilingualLine(option, question.optionsEn && question.optionsEn[optionIndex])}${optionIndex === question.answer ? " ✓" : test.answers[i] === optionIndex ? " ✗" : ""}</div>`;
         }).join("")}
         <p><strong>Your answer:</strong> ${test.answers[i] !== null && test.answers[i] !== undefined ? escapeHtml(question.options[test.answers[i]]) : "—"}</p>
-        <p><strong>Correct answer:</strong> ${escapeHtml(question.options[question.answer])}</p>
-        ${question.explanation ? `<div class="details-box"><strong>Explanation:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
+        <p><strong>Correct answer:</strong> ${bilingualLine(question.options[question.answer], question.optionsEn && question.optionsEn[question.answer])}</p>
+        ${question.explanation ? `<div class="details-box"><strong>Explanation:</strong> ${bilingualLine(question.explanation, question.explanationEn)}</div>` : ""}
       </section>`).join("")}`;
 }
 
@@ -844,16 +906,16 @@ function renderQuiz() {
       ${questions.map((question, i) => `
         <section class="panel" style="margin-top:16px">
           <strong>Question ${i + 1} of ${questions.length}</strong>
-          <h3 style="line-height:1.8">${escapeHtml(question.text)}</h3>
+          <h3 style="line-height:1.8">${bilingualLine(question.text, question.textEn)}</h3>
           ${question.options.map((option, optionIndex) => {
             let cls = "";
             if (optionIndex === question.answer) cls = "correct";
             else if (answers[i] === optionIndex) cls = "wrong";
-            return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${escapeHtml(option)}${optionIndex === question.answer ? " ✓" : answers[i] === optionIndex ? " ✗" : ""}</div>`;
+            return `<div class="quiz-option ${cls}">${optionIndex + 1}. ${bilingualLine(option, question.optionsEn && question.optionsEn[optionIndex])}${optionIndex === question.answer ? " ✓" : answers[i] === optionIndex ? " ✗" : ""}</div>`;
           }).join("")}
           <p><strong>Your answer:</strong> ${answers[i] !== null && answers[i] !== undefined ? escapeHtml(question.options[answers[i]]) : "—"}</p>
-          <p><strong>Correct answer:</strong> ${escapeHtml(question.options[question.answer])}</p>
-          ${question.explanation ? `<div class="details-box"><strong>Explanation:</strong> ${escapeHtml(question.explanation)}</div>` : ""}
+          <p><strong>Correct answer:</strong> ${bilingualLine(question.options[question.answer], question.optionsEn && question.optionsEn[question.answer])}</p>
+          ${question.explanation ? `<div class="details-box"><strong>Explanation:</strong> ${bilingualLine(question.explanation, question.explanationEn)}</div>` : ""}
         </section>`).join("")}`;
   }
   const answered = answers.filter((a) => a !== null && a !== undefined).length;
@@ -901,10 +963,13 @@ document.addEventListener("input", (event) => {
   if (target.id === "term-search") {
     termState.query = target.value;
     termState.flashIndex = 0;
-    render();
-    const search = $("#term-search");
-    search.focus();
-    search.setSelectionRange(search.value.length, search.value.length);
+    termState.limit = 100;
+    clearTimeout(termSearchTimer);
+    termSearchTimer = setTimeout(() => {
+      render();
+      const search = $("#term-search");
+      if (search) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
+    }, 180);
   }
 });
 
@@ -938,7 +1003,7 @@ async function ncbiSearchBook(title) {
   if (!navigator.onLine) return null;
   try {
     const q = encodeURIComponent('"' + title + '"[Title]');
-    const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + q + "&retmode=json&retmax=5");
+    const r = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + q + "&retmode=json&retmax=5");
     if (!r.ok) return null;
     const ids = ((await r.json()).esearchresult || {}).idlist || [];
     if (!ids.length) return null;
@@ -1337,13 +1402,15 @@ async function waitForSummary(book, section) {
   ensureSectionSummary(book, section);
   if (startSummaryJob(book, section)) toast("Preparing long summary...");
 }
-async function aiGenerateFromSummary(section, kind, book) {
+async function aiGenerateFromSummary(section, kind, book, options = {}) {
   if (!navigator.onLine || !section.summary) return null;
+  const count = options.count || (kind === "quiz" ? 20 : 10);
   const prompt = kind === "quiz"
-    ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 5000)
-    : "From this medical section summary, write the 10 most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 5000);
-  const exclude = kind === "cases" && section.cases && section.cases.length
-    ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
+    ? `From this medical section summary, write ${count} most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of ${count} objects: {"text":"Arabic\nEnglish","options":[4 strings Arabic\nEnglish],"answer":0,"explanation":"Arabic\nEnglish"}. Summary:\n` + section.summary.slice(0, 5000)
+    : `From this medical section summary, write ${count} most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of ${count} objects: {"title":"Arabic\nEnglish","story":"Arabic\nEnglish","diagnosis":"Arabic\nEnglish","treatment":"Arabic\nEnglish"}. Summary:\n` + section.summary.slice(0, 5000);
+  const excludeTitles = options.excludeTitles || [];
+  const exclude = excludeTitles.length
+    ? "\nDo NOT repeat these existing " + (kind === "cases" ? "cases" : "questions") + ": " + excludeTitles.slice(0, 80).join(" | ") : "";
   try {
     const text = await aiText(prompt + exclude, { attempts: 2, timeoutMs: 45000, getFallback: false });
     const match = String(text).match(/\[[\s\S]*\]/);
@@ -1351,6 +1418,52 @@ async function aiGenerateFromSummary(section, kind, book) {
     const arr = JSON.parse(match[0]);
     return Array.isArray(arr) && arr.length ? arr : null;
   } catch { return null; }
+}
+const GENERIC_CASE_TITLES = ["حمى وألم", "دوخة وإغماء", "ألم بطن حاد"];
+function normKey(value) { return String(value || "").trim().toLowerCase().replace(/\s+/g, " "); }
+function allCaseTitles() {
+  const titles = new Set();
+  (userData.books || []).forEach((b) => (b.sections || []).forEach((sec) =>
+    (sec.cases || []).forEach((c) => { titles.add(normKey(c.title)); if (c.titleEn) titles.add(normKey(c.titleEn)); })));
+  return titles;
+}
+function normalizeAiCases(arr, takenTitles) {
+  const out = [];
+  for (const c of arr || []) {
+    const t = splitArEn(c.title), st = splitArEn(c.story), d = splitArEn(c.diagnosis), tr = splitArEn(c.treatment);
+    if (!t.ar || !st.ar || !d.ar || !tr.ar) continue;
+    if (GENERIC_CASE_TITLES.includes(t.ar)) continue;
+    const key = normKey(t.ar), keyEn = normKey(t.en);
+    if (takenTitles.has(key) || (keyEn && takenTitles.has(keyEn))) continue;
+    takenTitles.add(key); if (keyEn) takenTitles.add(keyEn);
+    out.push({ id: uid(), title: t.ar, titleEn: t.en, story: st.ar, storyEn: st.en,
+      diagnosis: d.ar, diagnosisEn: d.en, treatment: tr.ar, treatmentEn: tr.en });
+  }
+  return out;
+}
+function normalizeAiQuestions(arr, usedTexts) {
+  const taken = new Set((usedTexts || []).map(normKey));
+  const out = [];
+  for (const q of arr || []) {
+    const t = splitArEn(q.text), e = splitArEn(q.explanation);
+    const opts = (Array.isArray(q.options) ? q.options : []).map(splitArEn);
+    const answer = q.answer;
+    if (!t.ar || !/[A-Za-z]/.test(t.en)) continue;
+    if (!e.ar || !/[A-Za-z]/.test(e.en)) continue;
+    if (opts.length !== 4) continue;
+    if (opts.some((o) => !o.ar || !/[A-Za-z]/.test(o.en))) continue;
+    if (new Set(opts.map((o) => normKey(o.ar))).size !== 4) continue;
+    if (!Number.isInteger(answer) || answer < 0 || answer > 3) continue;
+    const key = normKey(t.ar);
+    if (taken.has(key)) continue;
+    taken.add(key);
+    out.push({ text: t.ar, textEn: t.en, options: opts.map((o) => o.ar),
+      optionsEn: opts.map((o) => o.en), answer, explanation: e.ar, explanationEn: e.en });
+  }
+  return out;
+}
+function bilingualLine(ar, en) {
+  return `${escapeHtml(ar || "")}${en ? ` <span dir="ltr" style="display:block;text-align:left">${escapeHtml(en)}</span>` : ""}`;
 }
 function splitArEn(value) {
   const parts = String(value || "").split("\n").map((x) => x.trim()).filter(Boolean);
@@ -2062,6 +2175,7 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
+  if (action === "terms-more") { termState.limit = (termState.limit || 100) + 100; render(); return; }
   if (action === "term-mode") { termState.mode = el.dataset.mode; termState.flipped = false; render(); return; }
   if (action === "clear-study") { termState.studyIds = null; render(); return; }
   if (action === "toggle-learned") {
@@ -2242,16 +2356,22 @@ document.addEventListener("click", async (event) => {
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
     await waitForSummary(book, section);
     toast("Preparing the quiz from the summary...");
-    const aiQuestions = await aiGenerateFromSummary(section, "quiz", book);
-    const generated = aiQuestions
-      ? aiQuestions.slice(0, count).map((q) => {
-          const t = splitArEn(q.text); const e = splitArEn(q.explanation);
-          const opts = (q.options || []).map(splitArEn);
-          return { text: t.ar, textEn: t.en, options: opts.map((o) => o.ar), optionsEn: opts.map((o) => o.en), answer: q.answer || 0, explanation: e.ar, explanationEn: e.en };
-        }).filter((q) => q.text && q.options.length === 4)
-      : window.generateSectionQuestions(section, count, usedTexts);
-    const questions = generated.map((q) => ({ id: uid(), ...q }));
-    if (!questions.length) { toast("No new questions available."); return; }
+    let generated = normalizeAiQuestions(
+      await aiGenerateFromSummary(section, "quiz", book, { count, excludeTitles: usedTexts }), usedTexts);
+    if (generated.length < count) {
+      const more = normalizeAiQuestions(
+        await aiGenerateFromSummary(section, "quiz", book,
+          { count: count - generated.length, excludeTitles: [...usedTexts, ...generated.map((q) => q.text)] }),
+        [...usedTexts, ...generated.map((q) => q.text)]);
+      generated = [...generated, ...more];
+    }
+    if (generated.length < count) {
+      const local = window.generateSectionQuestions(section, count - generated.length,
+        [...usedTexts, ...generated.map((q) => q.text)]);
+      generated = [...generated, ...local];
+    }
+    const questions = generated.slice(0, count).map((q) => ({ id: uid(), ...q }));
+    if (!questions.length) { toast("Could not prepare the quiz now. Try again."); return; }
     if (questions.length < count) toast(`${questions.length} questions generated.`);
     quizState = {
       bookId: el.dataset.book, sectionId: el.dataset.section, sectionTitle: section.title,
@@ -2318,21 +2438,25 @@ document.addEventListener("click", async (event) => {
   if (action === "show-cases") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
+    // Remove previously saved generic cases: they are not section-specific.
+    section.cases = (section.cases || []).filter((c) => !GENERIC_CASE_TITLES.includes(c.title));
     if (section.cases.length < 10) {
       await waitForSummary(book, section);
       toast("Preparing clinical cases...");
-      const aiCases = await aiGenerateFromSummary(section, "cases", book);
-      if (aiCases) {
-        aiCases.filter((c) => !section.cases.some((old) => old.title === splitArEn(c.title).ar)).slice(0, 10 - section.cases.length).forEach((c) => {
-          const t = splitArEn(c.title), st = splitArEn(c.story), d = splitArEn(c.diagnosis), tr = splitArEn(c.treatment);
-          section.cases.push({ id: uid(), title: t.ar, titleEn: t.en, story: st.ar, storyEn: st.en, diagnosis: d.ar, diagnosisEn: d.en, treatment: tr.ar, treatmentEn: tr.en });
-        });
-      }
-      if (section.cases.length < 10) {
-        const generated = window.generateSectionCases(section, 10 - section.cases.length);
-        generated.forEach((c) => section.cases.push({ id: uid(), ...c }));
+      for (let attempt = 0; attempt < 2 && section.cases.length < 10; attempt++) {
+        const taken = allCaseTitles();
+        const aiCases = await aiGenerateFromSummary(section, "cases", book,
+          { count: 10 - section.cases.length, excludeTitles: [...taken] });
+        const fresh = normalizeAiCases(aiCases, taken);
+        section.cases.push(...fresh.slice(0, 10 - section.cases.length));
+        if (!fresh.length) break;
       }
       saveData();
+      if (section.cases.length < 10) {
+        toast(section.cases.length
+          ? `Only ${section.cases.length} section cases are ready. Try again for more.`
+          : "Could not prepare cases for this section now. Try again.");
+      }
     }
     pickedCaseIds = section.cases.slice(0, 10).map((item) => item.id);
     render(); addEnglishToCases(section.cases.slice(0, 10)); return;
@@ -2381,7 +2505,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=113", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=114", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
