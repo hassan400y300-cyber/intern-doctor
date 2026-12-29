@@ -2477,6 +2477,7 @@ document.addEventListener("click", async (event) => {
         <button class="btn block" data-pdf="view">View PDF</button>
         <button class="btn block" data-pdf="save">Save PDF</button>
         <button class="btn block ghost" data-pdf="share">Share PDF</button>
+        <button class="btn block ghost" data-pdf="copy">Copy Text</button>
         <button class="btn block ghost" data-pdf="cancel">Cancel</button>
       </div>`;
     document.body.appendChild(overlay);
@@ -2488,6 +2489,25 @@ document.addEventListener("click", async (event) => {
       const pdfSection = { ...section, titleEn: section.titleEn || SECTION_EN[section.title] || "" };
       const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
       // View renders page images only; building the PDF blob too was wasted work.
+      if (choice === "copy") {
+        const text = [section.title, section.titleEn || "", book.title, "", section.summary || "",
+          section.examPoints ? "\nKey Points\n" + section.examPoints : ""].filter(Boolean).join("\n");
+        try {
+          await navigator.clipboard.writeText(text);
+          toast("Text copied.");
+        } catch (error) {
+          const area = document.createElement("textarea");
+          area.value = text;
+          area.style.position = "fixed"; area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          let copied = false;
+          try { copied = document.execCommand("copy"); } catch (e) { /* ignore */ }
+          area.remove();
+          toast(copied ? "Text copied." : "Copy is not available on this device.");
+        }
+        return;
+      }
       const blob = choice === "view" ? null : window.makeSummaryPdf(book, pdfSection);
       if (choice === "view") {
         const holder = document.querySelector("#pdf-viewer");
@@ -2648,7 +2668,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=118", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=119", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
