@@ -304,21 +304,20 @@ function scheduleSyncPush() {
 function updateSyncChip() {
   const chip = $("#sync-chip");
   if (!chip) return;
-  // The dot shows real sync state, not just browser online state:
-  // green = synced to cloud, amber = online but not synced yet / syncing,
-  // red = offline or cloud sync failed. Dot only, no word (Hassan's rule).
-  const state = !navigator.onLine ? "offline"
-    : syncState === "synced" ? "synced"
-    : syncState === "failed" ? "offline"
-    : syncState === "syncing" ? "syncing" : "local";
+  // Hassan's rule: green blinking dot when online, red blinking when offline,
+  // no word. Cloud sync state must not turn the dot red while internet works:
+  // after a refresh the session restores locally with no Firebase session, so
+  // syncState stays "local"/"failed" and the dot never reached green.
+  // Sync failures are reported by toast instead.
+  const state = navigator.onLine ? "synced" : "offline";
   chip.className = "chip " + state;
-  chip.title = { synced: "Synced", syncing: "Syncing", local: "Saved on this device", offline: "Offline / sync failed" }[state];
+  chip.title = navigator.onLine ? "Online" : "Offline";
   chip.innerHTML = `<span class="dot"></span>`;
 }
 
 window.addEventListener("online", () => {
-  if (cloud.uid) { pullFromCloud().then(pushToCloud); }
-  else if (currentUser) syncState = "local";
+  if (cloud.uid) { pullFromCloud().catch(() => {}).then(pushToCloud); }
+  else if (currentUser && syncState === "offline") syncState = "local";
   updateSyncChip();
 });
 window.addEventListener("offline", () => { syncState = "offline"; updateSyncChip(); });
@@ -2651,7 +2650,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=116", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=117", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
