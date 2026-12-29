@@ -28,7 +28,7 @@ const summaryJobs = new Map(); // bookId:sectionId -> Promise (memory only, neve
 let aiQuotaUntil = 0; // Pollinations 402/429 cooldown end (memory only)
 let aiChain = Promise.resolve(); // AI calls are serialized: parallel calls trigger 402
 const prefetchedBooks = new Set(); // at most one prefetched section per book per session
-const SUMMARY_VERSION = 3;
+const SUMMARY_VERSION = 4;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const appEl = $("#app");
@@ -123,7 +123,7 @@ function trimUserData() {
     if (section.cases && section.cases.length > 10) section.cases = section.cases.slice(0, 10);
     if (section.questions && section.questions.length > 40) section.questions = section.questions.slice(0, 40);
     if (section.sourceExcerpt && section.sourceExcerpt.text)
-      section.sourceExcerpt.text = section.sourceExcerpt.text.slice(0, 2500);
+      section.sourceExcerpt.text = section.sourceExcerpt.text.slice(0, 4500);
     delete section.longSummary;
     delete section._summaryLoading;
   }));
@@ -1359,7 +1359,7 @@ function sourceExcerpt(book, section) {
   })().then((value) => {
     entry.done = true; entry.value = value;
     if (value && section) {
-      section.sourceExcerpt = { text: value.text.slice(0, 2500), title: value.title,
+      section.sourceExcerpt = { text: value.text.slice(0, 4500), title: value.title,
         url: value.url, kind: value.kind, at: Date.now() };
       saveData();
     }
@@ -1422,8 +1422,98 @@ function aiText(prompt, options) {
   aiChain = result.catch(() => {});
   return result;
 }
+
+// Hassan's format: the summary IS the book text itself, mixed Arabic+English.
+// Each source paragraph becomes one numbered point: Arabic translation on the
+// first line, the English original on the second line. Translation uses the
+// free Google endpoint (MyMemory fallback), NOT Pollinations, so it does not
+// consume the AI quota. AI generation is only for sections with no source text.
+function sourceParagraphs(text) {
+  let paras = String(text || "").split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim())
+    .filter((x) => x.length >= 80);
+  if (paras.length < 3) {
+    // Excerpt arrived as one block: chunk it into ~450-char paragraph groups
+    // at sentence boundaries so each point stays readable and translatable.
+    const sentences = String(text || "").replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [];
+    paras = [];
+    let current = "";
+    for (const sentence of sentences) {
+      if (current && (current + sentence).length > 450) { paras.push(current.trim()); current = ""; }
+      current += sentence;
+    }
+    if (current.trim().length >= 80) paras.push(current.trim());
+  }
+  return paras.slice(0, 12).map((para) => {
+    if (para.length <= 700) return para;
+    const cut = para.slice(0, 700);
+    const lastEnd = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+    return (lastEnd > 300 ? cut.slice(0, lastEnd + 1) : cut).trim();
+  });
+}
+async function translateEnAr(text) {
+  if (!text || !navigator.onLine) return "";
+  try {
+    const r = await fetchWithTimeout("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=" +
+      encodeURIComponent(text), null, 15000);
+    if (r.ok) {
+      const d = await r.json();
+      const ar = (d && d[0] ? d[0].map((part) => part[0] || "").join("") : "").trim();
+      if (ar && /[\u0600-\u06FF]/.test(ar)) return ar;
+    }
+  } catch {}
+  try {
+    // MyMemory rejects long queries; send it in <=450-char sentence chunks.
+    const chunks = [];
+    let current = "";
+    for (const sentence of (text.match(/[^.!?]+[.!?]+/g) || [text])) {
+      if (current && (current + sentence).length > 450) { chunks.push(current); current = ""; }
+      current += sentence;
+    }
+    if (current) chunks.push(current);
+    const parts = [];
+    for (const chunk of chunks) {
+      const r = await fetchWithTimeout("https://api.mymemory.translated.net/get?q=" +
+        encodeURIComponent(chunk.trim()) + "&langpair=en|ar", null, 15000);
+      if (!r.ok) return "";
+      const d = await r.json();
+      const ar = (d && d.responseData && d.responseData.translatedText || "").trim();
+      if (!ar || ar.startsWith("MYMEMORY WARNING") || !/[\u0600-\u06FF]/.test(ar)) return "";
+      parts.push(ar);
+    }
+    return parts.join(" ").trim();
+  } catch { return ""; }
+}
+async function sourceTextSummary(source) {
+  const paras = sourceParagraphs(source.text);
+  if (paras.length < 3) return null;
+  // Translate 3 paragraphs at a time: fast, without hammering the endpoint.
+  const translated = new Array(paras.length).fill("");
+  for (let i = 0; i < paras.length; i += 3) {
+    const batch = paras.slice(i, i + 3);
+    const results = await Promise.all(batch.map((para) => translateEnAr(para)));
+    results.forEach((ar, j) => { translated[i + j] = ar; });
+  }
+  const points = [];
+  paras.forEach((en, i) => {
+    const ar = translated[i];
+    if (ar && ar.toLowerCase() !== en.toLowerCase()) points.push({ ar, en });
+  });
+  // Need most paragraphs translated, otherwise this is not the mixed
+  // book-text summary Hassan asked for; caller falls back to AI summary.
+  if (points.length < 3 || points.length < Math.ceil(paras.length * 0.6)) return null;
+  const summary = points.map((point, i) =>
+    (i + 1) + ") " + point.ar + "\n" + point.en).join("\n\n");
+  const check = validateSummaryText(summary, 3);
+  if (!check.ok) return null;
+  const examPoints = points.slice(0, 6).map((point) => {
+    const first = point.ar.split(/(?<=[.!؟])\s+/)[0].trim();
+    return "• " + (first.length > 160 ? first.slice(0, 160).trim() + "…" : first);
+  }).join("\n");
+  return { summary: check.clean, examPoints, source: source.kind,
+    sourceTitle: source.title, sourceUrl: source.url };
+}
 async function aiGenerateLongSummary(book, section) {
-  if (!navigator.onLine || aiQuotaActive()) return null;
+  if (!navigator.onLine) return null;
   // Library grace, balanced against speed: OpenStax answers in <1s, so a hit
   // inside 2.5s is used at once. If nothing answered by then, PubMed Central
   // (search alone measured up to ~8s) gets until 6s total before we generate
@@ -1431,6 +1521,14 @@ async function aiGenerateLongSummary(book, section) {
   const search = sourceExcerpt(book, section);
   let source = await withDeadline(search, 2500);
   if (!source && !storedExcerpt(section)) source = await withDeadline(search, 3500);
+  // Book text found: summary = that text, Arabic translation + English
+  // original mixed paragraph by paragraph. No AI quota is used. Only if
+  // translation fails do we fall through to the AI-written summary below.
+  if (source) {
+    const fromBook = await sourceTextSummary(source);
+    if (fromBook) return fromBook;
+  }
+  if (aiQuotaActive()) return null;
   const titleEn = section.titleEn || SECTION_EN[section.title] || "";
   // ONE concise call, not 3 parallel batches: parallel requests to the free
   // Pollinations service trigger HTTP 402 rate-limiting, then retries and
@@ -1496,7 +1594,6 @@ function startSummaryJob(book, section, force) {
   if (!navigator.onLine) return null;
   if (!force && section.summaryVersion >= SUMMARY_VERSION) return null;
   if (!force && section.summaryFailedAt && Date.now() - section.summaryFailedAt < 10 * 60 * 1000) return null;
-  if (aiQuotaActive() && !force) return null;
   const job = (async () => {
     try {
       const result = await aiGenerateLongSummary(book, section);
@@ -1511,7 +1608,7 @@ function startSummaryJob(book, section, force) {
         delete section.longSummary;
         saveData();
         if (view.name === "section" && view.sectionId === section.id)
-          toast({ncbi:"Summary ready from NCBI Bookshelf.",pmc:"Summary ready from PubMed Central.",openstax:"Summary ready from OpenStax."}[result.source] || "Summary ready.");
+          toast({ncbi:"Book text ready from NCBI Bookshelf.",pmc:"Book text ready from PubMed Central.",openstax:"Book text ready from OpenStax."}[result.source] || "Summary ready.");
         // No chaining to the next section: that burned the free AI quota.
       } else {
         // Quota failure: allow retry as soon as the cooldown ends, not in 10 min.
@@ -1544,8 +1641,8 @@ async function aiGenerateFromSummary(section, kind, book, options = {}) {
   if (!navigator.onLine || !section.summary) return null;
   const count = options.count || (kind === "quiz" ? 20 : 10);
   const prompt = kind === "quiz"
-    ? `From this medical section summary, write ${count} most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of ${count} objects: {"text":"Arabic\nEnglish","options":[4 strings Arabic\nEnglish],"answer":0,"explanation":"Arabic\nEnglish"}. Summary:\n` + section.summary.slice(0, 5000)
-    : `From this medical section summary, write ${count} most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of ${count} objects: {"title":"Arabic\nEnglish","story":"Arabic\nEnglish","diagnosis":"Arabic\nEnglish","treatment":"Arabic\nEnglish"}. Summary:\n` + section.summary.slice(0, 5000);
+    ? `From this medical section summary, write ${count} most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of ${count} objects: {"text":"Arabic\nEnglish","options":[4 strings Arabic\nEnglish],"answer":0,"explanation":"Arabic\nEnglish"}. Summary:\n` + section.summary.slice(0, 6500)
+    : `From this medical section summary, write ${count} most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of ${count} objects: {"title":"Arabic\nEnglish","story":"Arabic\nEnglish","diagnosis":"Arabic\nEnglish","treatment":"Arabic\nEnglish"}. Summary:\n` + section.summary.slice(0, 6500);
   const excludeTitles = options.excludeTitles || [];
   const exclude = excludeTitles.length
     ? "\nDo NOT repeat these existing " + (kind === "cases" ? "cases" : "questions") + ": " + excludeTitles.slice(0, 80).join(" | ") : "";
@@ -2554,7 +2651,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=115", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=116", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

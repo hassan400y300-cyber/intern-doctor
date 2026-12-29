@@ -48,8 +48,9 @@
       summary = summary.slice(0, embedded.index).trim();
       if (!keyPoints) keyPoints = embedded[1].trim();
     }
+    const fromBook = ["ncbi", "pmc", "openstax"].includes(section.summarySource);
     const blocks = [
-      { heading: "Section Summary", text: summary, rtl: true },
+      { heading: fromBook ? "Book Text — Arabic / English" : "Section Summary", text: summary, rtl: true },
       ...(keyPoints ? [{ heading: "Key Points", text: keyPoints, rtl: true }] : [])
     ];
 
