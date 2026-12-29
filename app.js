@@ -940,7 +940,7 @@ async function ncbiSearchBook(title) {
     if (!r.ok) return null;
     const ids = ((await r.json()).esearchresult || {}).idlist || [];
     if (!ids.length) return null;
-    const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
+    const r2 = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
     if (!r2.ok) return null;
     const result = (await r2.json()).result || {};
     for (const id of ids) {
@@ -989,6 +989,20 @@ function extractKeyPoints(text) {
   if (!match) return { body: String(text || "").trim(), keyPoints: "" };
   return { body: String(text).slice(0, match.index).trim(), keyPoints: match[1].trim() };
 }
+function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs || 6000);
+  return fetch(url, { ...(options || {}), signal: controller.signal })
+    .finally(() => clearTimeout(timer));
+}
+function withDeadline(promise, timeoutMs) {
+  // Resolves null if the promise has not settled in time; the underlying
+  // fetches still have their own timeouts and simply finish unused.
+  return Promise.race([
+    Promise.resolve(promise).catch(() => null),
+    new Promise((res) => setTimeout(() => res(null), timeoutMs))
+  ]);
+}
 async function ncbiChapterExcerpt(book, section) {
   // Returns {text,title,url} only for real, relevant chapter text; otherwise null.
   // NCBI chapter pages are often behind a reCAPTCHA check: that page must
@@ -1005,11 +1019,11 @@ async function ncbiChapterExcerpt(book, section) {
     const topicWords = topic.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !["system", "diseases", "medicine"].includes(w));
     let candidates = [];
     for (const query of queries) {
-      const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + encodeURIComponent(query) + "&retmode=json&retmax=10");
+      const r = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + encodeURIComponent(query) + "&retmode=json&retmax=10");
       if (!r.ok) continue;
       const ids = ((await r.json()).esearchresult || {}).idlist || [];
       if (!ids.length) continue;
-      const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
+      const r2 = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
       if (!r2.ok) continue;
       const result = (await r2.json()).result || {};
       candidates = ids.map((id) => result[id]).filter((item) => item && item.book === book.ncbi.bookSlug)
@@ -1027,7 +1041,7 @@ async function ncbiChapterExcerpt(book, section) {
     const { item } = candidates[0];
     const acc = item.chapteraccessionid || item.accessionid;
     const url = "https://www.ncbi.nlm.nih.gov/books/" + acc + "/";
-    const page = await fetch(url);
+    const page = await fetchWithTimeout(url, null, 8000);
     if (!page.ok) return null;
     const html = await page.text();
     if (/recaptcha|checking your browser|are you a robot/i.test(html)) return null;
@@ -1061,11 +1075,11 @@ async function pmcExcerpt(book, section) {
       topic + ' AND review[Publication Type]'
     ];
     for (const query of queries) {
-      const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pmc&term=" + encodeURIComponent(query) + "&retmode=json&retmax=8&sort=relevance");
+      const r = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pmc&term=" + encodeURIComponent(query) + "&retmode=json&retmax=8&sort=relevance");
       if (!r.ok) continue;
       const ids = ((await r.json()).esearchresult || {}).idlist || [];
       if (!ids.length) continue;
-      const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&id=" + ids.join(",") + "&retmode=json");
+      const r2 = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&id=" + ids.join(",") + "&retmode=json");
       if (!r2.ok) continue;
       const result = (await r2.json()).result || {};
       const candidates = ids.map((id) => ({ id, item: result[id] }))
@@ -1074,7 +1088,7 @@ async function pmcExcerpt(book, section) {
         .filter((c) => c.hits > 0)
         .sort((a, b) => b.hits - a.hits);
       for (const cand of candidates.slice(0, 3)) {
-        const rf = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=" + cand.id);
+        const rf = await fetchWithTimeout("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=" + cand.id, null, 8000);
         if (!rf.ok) continue;
         const xml = await rf.text();
         const doc = new DOMParser().parseFromString(xml, "text/xml");
@@ -1108,11 +1122,12 @@ async function openstaxExcerpt(book, section) {
       (bookTitle.includes(b.slug.split("-")[0]) ? 1 : 0) - (bookTitle.includes(a.slug.split("-")[0]) ? 1 : 0));
     for (const ob of ordered) {
       if (!openstaxCollections[ob.repo]) {
-        const r = await fetch("https://raw.githubusercontent.com/openstax/" + ob.repo + "/main/collections/" + ob.collection + ".collection.xml");
-        if (!r.ok) continue;
-        openstaxCollections[ob.repo] = await r.text();
+        openstaxCollections[ob.repo] = fetchWithTimeout("https://raw.githubusercontent.com/openstax/" + ob.repo + "/main/collections/" + ob.collection + ".collection.xml")
+          .then((r) => (r.ok ? r.text() : ""))
+          .catch(() => "");
       }
-      const xml = openstaxCollections[ob.repo];
+      const xml = await openstaxCollections[ob.repo];
+      if (!xml) { delete openstaxCollections[ob.repo]; continue; }
       const chapters = [...xml.matchAll(/<md:title>([^<]+)<\/md:title>\s*<col:content>([\s\S]*?)<\/col:content>/g)]
         .map((m) => ({ title: m[1], modules: [...m[2].matchAll(/document="(m\d+)"/g)].map((x) => x[1]) }))
         .filter((c) => c.modules.length > 1)
@@ -1121,11 +1136,14 @@ async function openstaxExcerpt(book, section) {
         .sort((a, b) => b.hits - a.hits);
       if (!chapters.length) continue;
       const chapter = chapters[0];
+      const moduleTexts = await Promise.all(chapter.modules.slice(1, 3).map(async (mod) => {
+        try {
+          const r = await fetchWithTimeout("https://raw.githubusercontent.com/openstax/" + ob.repo + "/main/modules/" + mod + "/index.cnxml");
+          return r.ok ? await r.text() : "";
+        } catch { return ""; }
+      }));
       const parts = [];
-      for (const mod of chapter.modules.slice(1, 3)) {
-        const r = await fetch("https://raw.githubusercontent.com/openstax/" + ob.repo + "/main/modules/" + mod + "/index.cnxml");
-        if (!r.ok) continue;
-        const cnxml = await r.text();
+      for (const cnxml of moduleTexts) {
         const paras = [...cnxml.matchAll(/<para[^>]*>([\s\S]*?)<\/para>/g)]
           .map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim())
           .filter((x) => x.length >= 120);
@@ -1139,35 +1157,62 @@ async function openstaxExcerpt(book, section) {
     return null;
   } catch { return null; }
 }
-async function sourceExcerpt(book, section) {
-  // Real library text only, in order; null means AI generation.
-  return (await ncbiChapterExcerpt(book, section)) ||
-    (await pmcExcerpt(book, section)) ||
-    (await openstaxExcerpt(book, section));
+const sourceExcerptCache = new Map();
+function sourceExcerpt(book, section) {
+  // Cached per section (in-flight calls share one search), so the summary,
+  // quiz and cases reuse the same excerpt instead of searching again.
+  // A found excerpt is kept 30 minutes; a miss only 10, so a transient
+  // network failure does not block the libraries for the whole session.
+  const key = (book && book.id || "") + ":" + section.id;
+  const cached = sourceExcerptCache.get(key);
+  if (cached && Date.now() - cached.at < (cached.done && !cached.value ? 10 : 30) * 60 * 1000) {
+    return cached.promise;
+  }
+  const entry = { at: Date.now(), done: false, value: null, promise: null };
+  entry.promise = (async () => {
+    // All three libraries are searched at the same time; the best source
+    // wins by priority NCBI > PubMed Central > OpenStax, and a hit from a
+    // higher-priority library does not wait for the slower ones. Each
+    // search is capped at 12s so one hanging library cannot stall the rest.
+    const searches = [
+      withDeadline(ncbiChapterExcerpt(book, section), 12000),
+      withDeadline(pmcExcerpt(book, section), 12000),
+      withDeadline(openstaxExcerpt(book, section), 12000)
+    ];
+    for (const search of searches) {
+      const hit = await search;
+      if (hit) return hit;
+    }
+    return null;
+  })().then((value) => { entry.done = true; entry.value = value; return value; });
+  sourceExcerptCache.set(key, entry);
+  return entry.promise;
 }
-async function aiText(prompt) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+async function aiText(prompt, options) {
+  const opts = options || {};
+  const attempts = opts.attempts || 3;
+  const timeoutMs = opts.timeoutMs || 90000;
+  const backoffMs = opts.backoffMs == null ? 4000 : opts.backoffMs;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 90000);
-      const r = await fetch("https://text.pollinations.ai/openai", {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+      const r = await fetchWithTimeout("https://text.pollinations.ai/openai", {
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: "openai-fast", messages: [{ role: "user", content: prompt }] })
-      });
-      clearTimeout(timer);
+      }, timeoutMs);
       if (r.ok) {
         const d = await r.json();
         const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
         if (text) return text;
       }
     } catch {}
-    if (attempt < 2) await new Promise((res) => setTimeout(res, 4000 * (attempt + 1)));
+    if (attempt < attempts - 1) await new Promise((res) => setTimeout(res, backoffMs * (attempt + 1)));
   }
+  if (opts.getFallback === false) return "";
   try {
     // GET fallback: keep the instructions (head) and the format reminder
     // (tail); trim the middle (source excerpt), never the instructions.
     const trimmed = prompt.length > 6000 ? prompt.slice(0, 4000) + "\n...\n" + prompt.slice(-1800) : prompt;
-    const r = await fetch("https://text.pollinations.ai/" + encodeURIComponent(trimmed) + "?model=openai-fast");
+    const r = await fetchWithTimeout("https://text.pollinations.ai/" + encodeURIComponent(trimmed) + "?model=openai-fast", null, 30000);
     if (r.ok) { const text = await r.text(); if (text) return text; }
   } catch {}
   return "";
@@ -1181,14 +1226,18 @@ async function aiGenerateLongSummary(book, section) {
     [9, 16, "main diseases/conditions, symptoms, signs, investigations and differential diagnosis"],
     [17, 24, "treatment, complications, prevention, prognosis and exam pearls"]
   ];
-  const parts = [];
-  for (const [from, to, focus] of batches) {
+  // The three batches run at the same time; each covers its own point
+  // range and focus, so they do not duplicate each other.
+  const parts = await Promise.all(batches.map(async ([from, to, focus], batchIndex) => {
     let accepted = "";
     for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
+      // Stagger retries so three rejected batches do not hit the free
+      // service again in the same instant.
+      if (attempt) await new Promise((res) => setTimeout(res, 2500 + batchIndex * 1500));
       const prompt =
         "INSTRUCTIONS (follow exactly): Write points " + from + " to " + to + " of a detailed medical study summary.\n" +
         "Book: \"" + book.title + "\". Section: " + section.title + (titleEn ? " / " + titleEn : "") + ".\n" +
-        "Focus of these points: " + focus + ".\n" +
+        "Focus of these points: " + focus + ". Cover only this focus; other points of the summary cover the rest, so do not repeat their topics.\n" +
         "FORMAT: exactly " + (to - from + 1) + " numbered points. Each point is two lines:\n" +
         from + ") Arabic explanation line (Arabic first, English medical terms inside are allowed).\n" +
         "English line translating/explaining the same point.\n" +
@@ -1199,12 +1248,14 @@ async function aiGenerateLongSummary(book, section) {
           ? "SOURCE: base the content on this " + source.label + " text (\"" + source.title + "\"):\n" + source.text.slice(0, 3500) + "\n"
           : "SOURCE: no library text is available for this book; use accurate general medical knowledge of this section. Do not claim to quote the book.\n") +
         "REMINDER: points " + from + "-" + to + " only, Arabic line first then English line, plain text, complete sentences.";
-      const check = validateSummaryText(await aiText(prompt), to - from + 1);
+      const check = validateSummaryText(
+        await aiText(prompt, { attempts: 1, timeoutMs: 45000, getFallback: attempt > 0 }),
+        to - from + 1);
       if (check.ok) accepted = check.clean;
     }
-    if (!accepted) return null;
-    parts.push(accepted);
-  }
+    return accepted || null;
+  }));
+  if (parts.some((part) => !part)) return null;
   const joined = parts.join("\n\n");
   const { body, keyPoints } = extractKeyPoints(joined);
   const check = validateSummaryText(body, 20);
@@ -2332,7 +2383,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=111", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=112", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
