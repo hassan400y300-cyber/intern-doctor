@@ -24,7 +24,7 @@ let termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipp
 let quizState = null;
 let pickedCaseIds = null;
 const summaryJobs = new Map(); // bookId:sectionId -> Promise (memory only, never saved)
-const SUMMARY_VERSION = 2;
+const SUMMARY_VERSION = 3;
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const appEl = $("#app");
@@ -684,6 +684,7 @@ function renderSection() {
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
       <h2 style="margin-top:10px">${sectionTitleHtml(section.title, section.titleEn)}</h2>
+      ${section.summarySourceUrl && ["ncbi","pmc","openstax"].includes(section.summarySource) ? `<p><a class="tag" href="${escapeHtml(section.summarySourceUrl)}" target="_blank" rel="noopener">${{ncbi:"NCBI Bookshelf",pmc:"PubMed Central",openstax:"OpenStax"}[section.summarySource]}</a></p>` : ""}
       <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">${summaryJobs.has(book.id + ":" + section.id) ? "Preparing summary..." : "PDF"}</button>
       <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
         <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">Start Quiz</button>
@@ -1041,8 +1042,108 @@ async function ncbiChapterExcerpt(book, section) {
     const lower = text.toLowerCase();
     const relevant = topicWords.some((w) => lower.includes(w));
     if (text.length < 800 || !relevant) return null;
-    return { text, title: item.title || topic, url };
+    return { text, title: item.title || topic, url, kind: "ncbi", label: "NCBI Bookshelf" };
   } catch { return null; }
+}
+
+function topicWordsOf(section) {
+  const topic = section.titleEn || SECTION_EN[section.title] || section.title;
+  return { topic, words: topic.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !["system","diseases","medicine","disorders"].includes(w)) };
+}
+async function pmcExcerpt(book, section) {
+  // PubMed Central full text via E-utilities (CORS *, no key).
+  if (!navigator.onLine) return null;
+  try {
+    const { topic, words } = topicWordsOf(section);
+    if (!words.length) return null;
+    const queries = [
+      topic + '[Title] AND review[Publication Type]',
+      topic + ' AND review[Publication Type]'
+    ];
+    for (const query of queries) {
+      const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pmc&term=" + encodeURIComponent(query) + "&retmode=json&retmax=8&sort=relevance");
+      if (!r.ok) continue;
+      const ids = ((await r.json()).esearchresult || {}).idlist || [];
+      if (!ids.length) continue;
+      const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&id=" + ids.join(",") + "&retmode=json");
+      if (!r2.ok) continue;
+      const result = (await r2.json()).result || {};
+      const candidates = ids.map((id) => ({ id, item: result[id] }))
+        .filter((c) => c.item && c.item.title && !/\b(mice|mouse|rat|rats|osteopathic|circadian|natural products|in vitro)\b/i.test(c.item.title))
+        .map((c) => ({ ...c, hits: words.filter((w) => c.item.title.toLowerCase().includes(w)).length }))
+        .filter((c) => c.hits > 0)
+        .sort((a, b) => b.hits - a.hits);
+      for (const cand of candidates.slice(0, 3)) {
+        const rf = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=" + cand.id);
+        if (!rf.ok) continue;
+        const xml = await rf.text();
+        const doc = new DOMParser().parseFromString(xml, "text/xml");
+        const paras = [...doc.querySelectorAll("body p, abstract p")]
+          .map((el) => el.textContent.replace(/\s+/g, " ").trim())
+          .filter((x) => x.length >= 120);
+        const relevant = paras.filter((x) => words.some((w) => x.toLowerCase().includes(w)));
+        const text = [...new Set(relevant)].join("\n").slice(0, 4500);
+        if (text.length >= 800) {
+          return { text, title: cand.item.title, url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC" + cand.id + "/", kind: "pmc", label: "PubMed Central" };
+        }
+      }
+    }
+    return null;
+  } catch { return null; }
+}
+const OPENSTAX_BOOKS = [
+  { repo: "osbooks-anatomy-physiology", collection: "anatomy-and-physiology-2e", title: "Anatomy and Physiology 2e", slug: "anatomy-and-physiology" },
+  { repo: "osbooks-microbiology", collection: "microbiology", title: "Microbiology", slug: "microbiology" }
+];
+const openstaxCollections = {};
+async function openstaxExcerpt(book, section) {
+  // OpenStax site has no CORS; its CC-licensed source on GitHub
+  // (raw.githubusercontent.com, CORS *) is fetchable in-browser.
+  if (!navigator.onLine) return null;
+  try {
+    const { words } = topicWordsOf(section);
+    if (!words.length) return null;
+    const bookTitle = (book && book.title || "").toLowerCase();
+    const ordered = [...OPENSTAX_BOOKS].sort((a, b) =>
+      (bookTitle.includes(b.slug.split("-")[0]) ? 1 : 0) - (bookTitle.includes(a.slug.split("-")[0]) ? 1 : 0));
+    for (const ob of ordered) {
+      if (!openstaxCollections[ob.repo]) {
+        const r = await fetch("https://raw.githubusercontent.com/openstax/" + ob.repo + "/main/collections/" + ob.collection + ".collection.xml");
+        if (!r.ok) continue;
+        openstaxCollections[ob.repo] = await r.text();
+      }
+      const xml = openstaxCollections[ob.repo];
+      const chapters = [...xml.matchAll(/<md:title>([^<]+)<\/md:title>\s*<col:content>([\s\S]*?)<\/col:content>/g)]
+        .map((m) => ({ title: m[1], modules: [...m[2].matchAll(/document="(m\d+)"/g)].map((x) => x[1]) }))
+        .filter((c) => c.modules.length > 1)
+        .map((c) => ({ ...c, hits: words.filter((w) => c.title.toLowerCase().includes(w)).length }))
+        .filter((c) => c.hits > 0)
+        .sort((a, b) => b.hits - a.hits);
+      if (!chapters.length) continue;
+      const chapter = chapters[0];
+      const parts = [];
+      for (const mod of chapter.modules.slice(1, 3)) {
+        const r = await fetch("https://raw.githubusercontent.com/openstax/" + ob.repo + "/main/modules/" + mod + "/index.cnxml");
+        if (!r.ok) continue;
+        const cnxml = await r.text();
+        const paras = [...cnxml.matchAll(/<para[^>]*>([\s\S]*?)<\/para>/g)]
+          .map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim())
+          .filter((x) => x.length >= 120);
+        parts.push(...paras);
+      }
+      const text = [...new Set(parts)].join("\n").slice(0, 4500);
+      if (text.length >= 800) {
+        return { text, title: ob.title + ": " + chapter.title, url: "https://openstax.org/books/" + ob.slug, kind: "openstax", label: "OpenStax" };
+      }
+    }
+    return null;
+  } catch { return null; }
+}
+async function sourceExcerpt(book, section) {
+  // Real library text only, in order; null means AI generation.
+  return (await ncbiChapterExcerpt(book, section)) ||
+    (await pmcExcerpt(book, section)) ||
+    (await openstaxExcerpt(book, section));
 }
 async function aiText(prompt) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -1073,7 +1174,7 @@ async function aiText(prompt) {
 }
 async function aiGenerateLongSummary(book, section) {
   if (!navigator.onLine) return null;
-  const source = await ncbiChapterExcerpt(book, section);
+  const source = await sourceExcerpt(book, section);
   const titleEn = section.titleEn || SECTION_EN[section.title] || "";
   const batches = [
     [1, 8, "definitions, anatomy, physiology, pathophysiology and mechanisms"],
@@ -1095,7 +1196,7 @@ async function aiGenerateLongSummary(book, section) {
         (to === 24 ? ". After point 24 add a line 'Key Points:' then 6 bullet lines starting with '• ' in Arabic with English terms." : ".") + "\n" +
         (attempt ? "IMPORTANT: the previous answer was rejected. Arabic is mandatory in every point, finish every sentence, do not stop mid-sentence.\n" : "") +
         (source
-          ? "SOURCE: base the content on this NCBI Bookshelf chapter text (\"" + source.title + "\"):\n" + source.text.slice(0, 3500) + "\n"
+          ? "SOURCE: base the content on this " + source.label + " text (\"" + source.title + "\"):\n" + source.text.slice(0, 3500) + "\n"
           : "SOURCE: no library text is available for this book; use accurate general medical knowledge of this section. Do not claim to quote the book.\n") +
         "REMINDER: points " + from + "-" + to + " only, Arabic line first then English line, plain text, complete sentences.";
       const check = validateSummaryText(await aiText(prompt), to - from + 1);
@@ -1116,7 +1217,7 @@ async function aiGenerateLongSummary(book, section) {
   return {
     summary: body,
     examPoints,
-    source: source ? "ncbi" : "ai",
+    source: source ? source.kind : "ai",
     sourceTitle: source ? source.title : "",
     sourceUrl: source ? source.url : ""
   };
@@ -1160,7 +1261,7 @@ function startSummaryJob(book, section, force) {
         delete section.summaryFailedAt;
         delete section.longSummary;
         saveData();
-        toast(result.source === "ncbi" ? "Summary ready from NCBI Bookshelf." : "Summary ready.");
+        toast({ncbi:"Summary ready from NCBI Bookshelf.",pmc:"Summary ready from PubMed Central.",openstax:"Summary ready from OpenStax."}[result.source] || "Summary ready.");
       } else {
         section.summaryFailedAt = Date.now();
         saveData();
@@ -1191,11 +1292,11 @@ async function aiGenerateFromSummary(section, kind, book) {
   const prompt = kind === "quiz"
     ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
     : "From this medical section summary, write the 10 most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
-  const source = book ? await ncbiChapterExcerpt(book, section) : null;
+  const source = book ? await sourceExcerpt(book, section) : null;
   const exclude = kind === "cases" && section.cases && section.cases.length
     ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
   try {
-    const text = await aiText(prompt + (source ? "\nNCBI Bookshelf source text (" + source.title + "):\n" + source.text.slice(0, 3000) : "") + exclude);
+    const text = await aiText(prompt + (source ? "\n" + source.label + " source text (" + source.title + "):\n" + source.text.slice(0, 3000) : "") + exclude);
     const match = String(text).match(/\[[\s\S]*\]/);
     if (!match) return null;
     const arr = JSON.parse(match[0]);
@@ -2231,7 +2332,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=110", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=111", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
