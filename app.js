@@ -638,6 +638,8 @@ function renderBooks() {
 function renderBook() {
   const book = findBook(view.bookId);
   if (!book) return renderBooks();
+  const firstPending = book.sections.find((s) => !(s.summaryVersion >= SUMMARY_VERSION));
+  if (firstPending) { ensureSectionSummary(book, firstPending); startSummaryJob(book, firstPending); }
   return `
     ${backButton()}
     <section class="panel">
@@ -1174,16 +1176,21 @@ function sourceExcerpt(book, section) {
     // wins by priority NCBI > PubMed Central > OpenStax, and a hit from a
     // higher-priority library does not wait for the slower ones. Each
     // search is capped at 12s so one hanging library cannot stall the rest.
+    // First hit wins: NCBI chapter pages are usually reCAPTCHA-blocked, so
+    // waiting for it in priority order stalled the summary for up to 12s
+    // even when PubMed Central/OpenStax had already answered.
     const searches = [
-      withDeadline(ncbiChapterExcerpt(book, section), 12000),
-      withDeadline(pmcExcerpt(book, section), 12000),
-      withDeadline(openstaxExcerpt(book, section), 12000)
+      withDeadline(ncbiChapterExcerpt(book, section), 7000),
+      withDeadline(pmcExcerpt(book, section), 7000),
+      withDeadline(openstaxExcerpt(book, section), 7000)
     ];
-    for (const search of searches) {
-      const hit = await search;
-      if (hit) return hit;
-    }
-    return null;
+    return await new Promise((resolve) => {
+      let pending = searches.length;
+      searches.forEach((search) => search.then((hit) => {
+        if (hit) resolve(hit);
+        else if (--pending === 0) resolve(null);
+      }));
+    });
   })().then((value) => { entry.done = true; entry.value = value; return value; });
   sourceExcerptCache.set(key, entry);
   return entry.promise;
@@ -1219,59 +1226,46 @@ async function aiText(prompt, options) {
 }
 async function aiGenerateLongSummary(book, section) {
   if (!navigator.onLine) return null;
-  const source = await sourceExcerpt(book, section);
+  // 2.5s grace for a library hit (OpenStax answers in <1s; PubMed Central
+  // search alone measured 7.9s), then generate without waiting longer.
+  const source = await withDeadline(sourceExcerpt(book, section), 2500);
   const titleEn = section.titleEn || SECTION_EN[section.title] || "";
-  const batches = [
-    [1, 8, "definitions, anatomy, physiology, pathophysiology and mechanisms"],
-    [9, 16, "main diseases/conditions, symptoms, signs, investigations and differential diagnosis"],
-    [17, 24, "treatment, complications, prevention, prognosis and exam pearls"]
-  ];
-  // The three batches run at the same time; each covers its own point
-  // range and focus, so they do not duplicate each other.
-  const parts = await Promise.all(batches.map(async ([from, to, focus], batchIndex) => {
-    let accepted = "";
-    for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
-      // Stagger retries so three rejected batches do not hit the free
-      // service again in the same instant.
-      if (attempt) await new Promise((res) => setTimeout(res, 2500 + batchIndex * 1500));
-      const prompt =
-        "INSTRUCTIONS (follow exactly): Write points " + from + " to " + to + " of a detailed medical study summary.\n" +
-        "Book: \"" + book.title + "\". Section: " + section.title + (titleEn ? " / " + titleEn : "") + ".\n" +
-        "Focus of these points: " + focus + ". Cover only this focus; other points of the summary cover the rest, so do not repeat their topics.\n" +
-        "FORMAT: exactly " + (to - from + 1) + " numbered points. Each point is two lines:\n" +
-        from + ") Arabic explanation line (Arabic first, English medical terms inside are allowed).\n" +
-        "English line translating/explaining the same point.\n" +
-        "Then a blank line before the next point. No markdown, no headings, no bold, no introduction, no conclusion, and do not write labels such as Arabic: or English:" +
-        (to === 24 ? ". After point 24 add a line 'Key Points:' then 6 bullet lines starting with '• ' in Arabic with English terms." : ".") + "\n" +
-        (attempt ? "IMPORTANT: the previous answer was rejected. Arabic is mandatory in every point, finish every sentence, do not stop mid-sentence.\n" : "") +
-        (source
-          ? "SOURCE: base the content on this " + source.label + " text (\"" + source.title + "\"):\n" + source.text.slice(0, 3500) + "\n"
-          : "SOURCE: no library text is available for this book; use accurate general medical knowledge of this section. Do not claim to quote the book.\n") +
-        "REMINDER: points " + from + "-" + to + " only, Arabic line first then English line, plain text, complete sentences.";
-      const check = validateSummaryText(
-        await aiText(prompt, { attempts: 1, timeoutMs: 45000, getFallback: attempt > 0 }),
-        to - from + 1);
-      if (check.ok) accepted = check.clean;
-    }
-    return accepted || null;
-  }));
-  if (parts.some((part) => !part)) return null;
-  const joined = parts.join("\n\n");
-  const { body, keyPoints } = extractKeyPoints(joined);
-  const check = validateSummaryText(body, 20);
-  if (!check.ok) return null;
-  const bullets = keyPoints.split("\n").map((line) => line.trim()).filter(Boolean);
-  const examPoints = bullets.length >= 3
-    ? bullets.map((line) => line.startsWith("•") ? line : "• " + line).join("\n")
-    : body.split("\n").filter((line) => /^\d+\)/.test(line.trim())).slice(0, 6)
-        .map((line) => "• " + line.replace(/^\d+\)\s*/, "").split(":")[0]).join("\n");
-  return {
-    summary: body,
-    examPoints,
-    source: source ? source.kind : "ai",
-    sourceTitle: source ? source.title : "",
-    sourceUrl: source ? source.url : ""
-  };
+  // ONE concise call, not 3 parallel batches: parallel requests to the free
+  // Pollinations service trigger HTTP 402 rate-limiting, then retries and
+  // the GET fallback stall for tens of seconds. Short lines keep 24 points
+  // inside one complete, untruncated answer.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((res) => setTimeout(res, 3000));
+    const prompt =
+      "Write a detailed medical study summary: exactly 24 numbered points covering, in order, definitions/anatomy/physiology/mechanisms (1-8), main diseases, symptoms, signs, investigations, differential diagnosis (9-16), treatment, complications, prevention, prognosis, exam pearls (17-24).\n" +
+      "Book: \"" + book.title + "\". Section: " + section.title + (titleEn ? " / " + titleEn : "") + ".\n" +
+      "FORMAT: each point is exactly two SHORT lines (max 18 words per line):\n" +
+      "1) Arabic explanation line (English medical terms inside allowed).\n" +
+      "English line for the same point.\n" +
+      "Blank line between points. No markdown, headings, introduction or labels such as Arabic:/English:. After point 24 add 'Key Points:' then 6 bullet lines starting with '• ' in Arabic with English terms.\n" +
+      (attempt ? "IMPORTANT: previous answer was rejected. Arabic mandatory in every point, all 24 points, finish every sentence.\n" : "") +
+      (source
+        ? "SOURCE: base content on this " + source.label + " text (\"" + source.title + "\"):\n" + source.text.slice(0, 1800) + "\n"
+        : "SOURCE: use accurate general medical knowledge of this section. Do not claim to quote the book.\n") +
+      "REMINDER: 24 points, Arabic line first then English line, short plain-text lines, complete sentences.";
+    const raw = await aiText(prompt, { attempts: 1, timeoutMs: 30000, getFallback: false });
+    const { body, keyPoints } = extractKeyPoints(stripMarkdown(raw));
+    const check = validateSummaryText(body, 20);
+    if (!check.ok) continue;
+    const bullets = keyPoints.split("\n").map((line) => line.trim()).filter(Boolean);
+    const examPoints = bullets.length >= 3
+      ? bullets.map((line) => line.startsWith("•") ? line : "• " + line).join("\n")
+      : check.clean.split("\n").filter((line) => /^\d+\)/.test(line.trim())).slice(0, 6)
+          .map((line) => "• " + line.replace(/^\d+\)\s*/, "").split(":")[0]).join("\n");
+    return {
+      summary: check.clean,
+      examPoints,
+      source: source ? source.kind : "ai",
+      sourceTitle: source ? source.title : "",
+      sourceUrl: source ? source.url : ""
+    };
+  }
+  return null;
 }
 function ensureSectionSummary(book, section) {
   // Migrate old saved data once; never delete an AI summary.
@@ -1312,11 +1306,17 @@ function startSummaryJob(book, section, force) {
         delete section.summaryFailedAt;
         delete section.longSummary;
         saveData();
-        toast({ncbi:"Summary ready from NCBI Bookshelf.",pmc:"Summary ready from PubMed Central.",openstax:"Summary ready from OpenStax."}[result.source] || "Summary ready.");
+        if (view.name === "section" && view.sectionId === section.id)
+          toast({ncbi:"Summary ready from NCBI Bookshelf.",pmc:"Summary ready from PubMed Central.",openstax:"Summary ready from OpenStax."}[result.source] || "Summary ready.");
+        // Prefetch the next section so it is ready when he moves on.
+        const idx = book.sections.indexOf(section);
+        const next = book.sections.slice(idx + 1).find((s) => !(s.summaryVersion >= SUMMARY_VERSION));
+        if (next) { ensureSectionSummary(book, next); setTimeout(() => startSummaryJob(book, next), 4000); }
       } else {
         section.summaryFailedAt = Date.now();
         saveData();
-        toast("Could not prepare the long summary now. The saved summary is still available.");
+        if (view.name === "section" && view.sectionId === section.id)
+          toast("Could not prepare the long summary now. The saved summary is still available.");
       }
     } catch {
       section.summaryFailedAt = Date.now();
@@ -1331,23 +1331,21 @@ function startSummaryJob(book, section, force) {
   return job;
 }
 async function waitForSummary(book, section) {
+  // Never block PDF/quiz/cases on generation: the saved summary is used
+  // immediately and the long summary replaces it in the background,
+  // with a toast when it is ready.
   ensureSectionSummary(book, section);
-  const job = startSummaryJob(book, section);
-  if (job) {
-    toast("Preparing summary...");
-    await job;
-  }
+  if (startSummaryJob(book, section)) toast("Preparing long summary...");
 }
 async function aiGenerateFromSummary(section, kind, book) {
   if (!navigator.onLine || !section.summary) return null;
   const prompt = kind === "quiz"
-    ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
-    : "From this medical section summary, write the 10 most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
-  const source = book ? await sourceExcerpt(book, section) : null;
+    ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 5000)
+    : "From this medical section summary, write the 10 most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 5000);
   const exclude = kind === "cases" && section.cases && section.cases.length
     ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
   try {
-    const text = await aiText(prompt + (source ? "\n" + source.label + " source text (" + source.title + "):\n" + source.text.slice(0, 3000) : "") + exclude);
+    const text = await aiText(prompt + exclude, { attempts: 2, timeoutMs: 45000, getFallback: false });
     const match = String(text).match(/\[[\s\S]*\]/);
     if (!match) return null;
     const arr = JSON.parse(match[0]);
@@ -2383,7 +2381,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=112", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=113", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
