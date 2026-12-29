@@ -25,6 +25,9 @@ let quizState = null;
 let pickedCaseIds = null;
 let termSearchTimer = null;
 const summaryJobs = new Map(); // bookId:sectionId -> Promise (memory only, never saved)
+let aiQuotaUntil = 0; // Pollinations 402/429 cooldown end (memory only)
+let aiChain = Promise.resolve(); // AI calls are serialized: parallel calls trigger 402
+const prefetchedBooks = new Set(); // at most one prefetched section per book per session
 const SUMMARY_VERSION = 3;
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -91,6 +94,7 @@ function emptyData() {
     learnedTermIds: [],
     books: [],
     attempts: [],
+    attemptStats: { quizzes: 0, total: 0, correct: 0 },
     updatedAt: 0
   };
 }
@@ -101,12 +105,44 @@ function loadLocalData(username) {
   } catch { /* بيانات تالفة: نبدأ من الصفر */ }
   return emptyData();
 }
+// Keep the single Firestore document safely under its 1 MiB limit: cap stored
+// attempts (full questions are the biggest part), cases and source excerpts.
+// Totals for Accuracy are kept in attemptStats so trimming never changes scores.
+function trimUserData() {
+  if (!userData) return;
+  const attempts = userData.attempts || [];
+  if (!userData.attemptStats) {
+    userData.attemptStats = {
+      quizzes: attempts.length,
+      total: attempts.reduce((sum, a) => sum + (a.total || 0), 0),
+      correct: attempts.reduce((sum, a) => sum + (a.correct || 0), 0)
+    };
+  }
+  if (attempts.length > 30) userData.attempts = attempts.slice(0, 30);
+  (userData.books || []).forEach((book) => (book.sections || []).forEach((section) => {
+    if (section.cases && section.cases.length > 10) section.cases = section.cases.slice(0, 10);
+    if (section.questions && section.questions.length > 40) section.questions = section.questions.slice(0, 40);
+    if (section.sourceExcerpt && section.sourceExcerpt.text)
+      section.sourceExcerpt.text = section.sourceExcerpt.text.slice(0, 2500);
+    delete section.longSummary;
+    delete section._summaryLoading;
+  }));
+}
+function recordAttempt(attempt) {
+  trimUserData();
+  userData.attempts.unshift(attempt);
+  userData.attemptStats.quizzes += 1;
+  userData.attemptStats.total += attempt.total || 0;
+  userData.attemptStats.correct += attempt.correct || 0;
+  trimUserData();
+}
 function saveLocalData() {
   if (!currentUser || !userData) return;
   localStorage.setItem(dataKey(currentUser), JSON.stringify(userData));
 }
 function saveData() {
   if (!currentUser || !userData) return;
+  trimUserData();
   userData.updatedAt = Date.now();
   saveLocalData();
   localStorage.setItem(pendingKey(currentUser), "1");
@@ -179,7 +215,7 @@ async function syncCloudData(username, isNewUser) {
     if (syncState !== "synced") throw new Error("push failed");
   } catch (error) {
     console.warn("Database sync failed:", error);
-    syncState = navigator.onLine ? "local" : "offline";
+    syncState = navigator.onLine ? "failed" : "offline";
     updateSyncChip();
     toast("Cloud sync failed. Your data is saved on this device only.");
   }
@@ -188,7 +224,7 @@ async function initCloud(username, password, isRegister) {
   const result = await cloudAuth(username, password, isRegister);
   if (result && result.ok) { await syncCloudData(username, result.isNewUser); return; }
   if (result && !result.ok) {
-    syncState = "local"; updateSyncChip();
+    syncState = navigator.onLine ? "failed" : "offline"; updateSyncChip();
     toast("Cloud sync failed. This username may already exist with a different password.");
     return;
   }
@@ -234,6 +270,14 @@ async function pullFromCloud() {
 async function pushToCloud() {
   if (!cloud.db || !cloud.uid || cloud.username !== currentUser) return;
   if (!navigator.onLine) { syncState = "offline"; updateSyncChip(); return; }
+  trimUserData();
+  const payloadBytes = new Blob([JSON.stringify(userData)]).size;
+  if (payloadBytes > 900 * 1024) {
+    // Never let an oversized document fail silently against the 1 MiB limit.
+    syncState = "failed"; updateSyncChip();
+    if (!syncWarned) { syncWarned = true; toast("Your data is too large to sync. It is saved on this device only."); }
+    return;
+  }
   try {
     syncState = "syncing"; updateSyncChip();
     await cloudDoc().set({
@@ -245,7 +289,7 @@ async function pushToCloud() {
     syncState = "synced"; updateSyncChip();
   } catch (error) {
     console.warn("Database upload failed:", error);
-    syncState = navigator.onLine ? "local" : "offline";
+    syncState = navigator.onLine ? "failed" : "offline";
     updateSyncChip();
     if (!syncWarned) { syncWarned = true; toast("Cloud sync failed. Your data is saved on this device only."); }
   }
@@ -260,8 +304,15 @@ function scheduleSyncPush() {
 function updateSyncChip() {
   const chip = $("#sync-chip");
   if (!chip) return;
-  const isOnline = navigator.onLine;
-  chip.className = "chip" + (isOnline ? " synced" : "");
+  // The dot shows real sync state, not just browser online state:
+  // green = synced to cloud, amber = online but not synced yet / syncing,
+  // red = offline or cloud sync failed. Dot only, no word (Hassan's rule).
+  const state = !navigator.onLine ? "offline"
+    : syncState === "synced" ? "synced"
+    : syncState === "failed" ? "offline"
+    : syncState === "syncing" ? "syncing" : "local";
+  chip.className = "chip " + state;
+  chip.title = { synced: "Synced", syncing: "Syncing", local: "Saved on this device", offline: "Offline / sync failed" }[state];
   chip.innerHTML = `<span class="dot"></span>`;
 }
 
@@ -273,10 +324,19 @@ window.addEventListener("online", () => {
 window.addEventListener("offline", () => { syncState = "offline"; updateSyncChip(); });
 
 /* ---------------- التنقل ---------------- */
+function persistNav() {
+  try {
+    sessionStorage.setItem("internDoctor.view", JSON.stringify(view));
+    sessionStorage.setItem("internDoctor.viewStack", JSON.stringify(viewStack.slice(-20)));
+  } catch {}
+}
 function navigate(name, params = {}, push = true) {
-  if (push && currentUser && view.name !== name) viewStack.push(view);
-  view = { name, ...params };
-  try { sessionStorage.setItem("internDoctor.view", JSON.stringify(view)); } catch {}
+  const next = { name, ...params };
+  // Push even when only the params change (book A -> book B, section -> section),
+  // so Back steps through every page, not just every page type.
+  if (push && currentUser && JSON.stringify(view) !== JSON.stringify(next)) viewStack.push(view);
+  view = next;
+  persistNav();
   if (push) history.pushState({ view: name }, "", `#${name}`);
   render();
   window.scrollTo({ top: 0 });
@@ -284,9 +344,40 @@ function navigate(name, params = {}, push = true) {
 function goBackPage() {
   const previous = viewStack.pop();
   view = previous || { name: "home" };
-  try { sessionStorage.setItem("internDoctor.view", JSON.stringify(view)); } catch {}
+  persistNav();
   render();
   window.scrollTo({ top: 0 });
+}
+// In-progress quiz survives a refresh (sessionStorage, this tab only).
+function persistQuiz() {
+  try {
+    if (quizState && currentUser)
+      sessionStorage.setItem("internDoctor.quiz", JSON.stringify({ user: currentUser, state: quizState }));
+    else sessionStorage.removeItem("internDoctor.quiz");
+  } catch {}
+}
+function finishQuiz() {
+  if (!quizState || quizState.finished) { persistQuiz(); render(); return; }
+  quizState.finished = true;
+  const correct = quizState.answers.filter((answer, i) => answer === quizState.questions[i].answer).length;
+  const number = Math.max(userData.attemptStats?.quizzes || 0,
+    (userData.attempts || []).reduce((max, item) => Math.max(max, item.number || 0), 0)) + 1;
+  recordAttempt({
+    id: uid(), number, date: Date.now(), total: quizState.questions.length, correct,
+    bookId: quizState.bookId, sectionId: quizState.sectionId, sectionTitle: quizState.sectionTitle,
+    questions: quizState.questions, answers: quizState.answers
+  });
+  persistQuiz();
+  saveData(); render();
+}
+function restoreQuiz() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("internDoctor.quiz"));
+    if (saved && saved.user === currentUser && saved.state && Array.isArray(saved.state.questions)
+        && saved.state.questions.length) { quizState = saved.state; return true; }
+  } catch {}
+  quizState = null;
+  return false;
 }
 window.addEventListener("popstate", () => {
   // زر Back الموبايل/المتصفح يرجع صفحة صفحة.
@@ -479,10 +570,11 @@ async function handleAuth(event) {
   saveLocalData();
   localStorage.setItem(LS_SESSION, username);
   termState = { query: "", category: "All", mode: "list", flashIndex: 0, flipped: false, studyIds: null, addOpen: false, newOpen: false, limit: 100 };
-  quizState = null;
+  quizState = null; persistQuiz();
   pickedCaseIds = null;
   viewStack = []; history.replaceState({ view: "home" }, "", "#home");
   view = { name: "home" };
+  persistNav();
   render();
   if (cloudOk) syncCloudData(username, cloudIsNew);
   else if (!cloudResult) initCloud(username, password, isRegister);
@@ -494,7 +586,8 @@ async function logout() {
   cloud.username = null;
   currentUser = null;
   userData = null;
-  quizState = null;
+  quizState = null; persistQuiz();
+  view = { name: "home" }; viewStack = []; persistNav();
   localStorage.removeItem(LS_SESSION);
   authMode = "login";
   render();
@@ -530,14 +623,17 @@ function findSection(bookId, sectionId) {
 /* ---------------- Home ---------------- */
 function renderHome() {
   const attempts = userData.attempts;
-  const totalAnswered = attempts.reduce((sum, item) => sum + item.total, 0);
-  const totalCorrect = attempts.reduce((sum, item) => sum + item.correct, 0);
+  const totals = userData.attemptStats || { quizzes: attempts.length,
+    total: attempts.reduce((sum, item) => sum + item.total, 0),
+    correct: attempts.reduce((sum, item) => sum + item.correct, 0) };
+  const totalAnswered = totals.total;
+  const totalCorrect = totals.correct;
   const accuracy = totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
   const stats = [
     ["books", userData.books.length, "Books"],
     ["terms", userData.learnedTermIds.length, "Terms Learned"],
     ["cases", allCases().length, "Clinical Cases"],
-    ["archive", attempts.length, "Quizzes Completed"],
+    ["archive", totals.quizzes, "Quizzes Completed"],
     ["accuracy", `${accuracy}%`, "Accuracy"]
   ];
   return `
@@ -701,7 +797,14 @@ function renderBook() {
   const book = findBook(view.bookId);
   if (!book) return renderBooks();
   const firstPending = book.sections.find((s) => !(s.summaryVersion >= SUMMARY_VERSION));
-  if (firstPending) { ensureSectionSummary(book, firstPending); startSummaryJob(book, firstPending); }
+  // Prefetch at most ONE section per book per session, and never while the
+  // free AI quota is cooling down: prefetching everything burned the quota
+  // before Hassan tapped Quiz/Cases himself.
+  if (firstPending && !prefetchedBooks.has(book.id) && !aiQuotaActive() && summaryJobs.size === 0) {
+    prefetchedBooks.add(book.id);
+    ensureSectionSummary(book, firstPending);
+    startSummaryJob(book, firstPending);
+  }
   return `
     ${backButton()}
     <section class="panel">
@@ -852,8 +955,10 @@ function renderArchiveTest() {
 
 function renderAccuracy() {
   const attempts = userData.attempts || [];
-  const totalAnswered = attempts.reduce((sum, item) => sum + item.total, 0);
-  const totalCorrect = attempts.reduce((sum, item) => sum + item.correct, 0);
+  const totals = userData.attemptStats || { total: attempts.reduce((sum, item) => sum + item.total, 0),
+    correct: attempts.reduce((sum, item) => sum + item.correct, 0) };
+  const totalAnswered = totals.total;
+  const totalCorrect = totals.correct;
   const accuracy = totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
   const angle = -90 + (accuracy / 100) * 180;
   setTimeout(() => {
@@ -942,24 +1047,8 @@ function renderQuiz() {
 }
 
 /* ---------------- الأفعال ---------------- */
-function countValue(id) {
-  const value = parseInt(($(id)?.value || "0").replace(/\D/g, ""), 10);
-  return Number.isFinite(value) ? value : 0;
-}
-
 document.addEventListener("input", (event) => {
   const target = event.target;
-  if (target.id === "quiz-count") {
-    const digits = target.value.replace(/\D/g, "");
-    target.value = digits ? String(Math.min(100, parseInt(digits, 10))) : "0";
-    return;
-  }
-  if (target.classList?.contains("count-input")) {
-    // أول رقم يكتبه يبدّل الصفر على طول: 0 ثم 5 تبقى 5 مش 05.
-    const digits = target.value.replace(/\D/g, "");
-    target.value = digits ? String(parseInt(digits, 10)) : "0";
-    return;
-  }
   if (target.id === "term-search") {
     termState.query = target.value;
     termState.flashIndex = 0;
@@ -1225,7 +1314,18 @@ async function openstaxExcerpt(book, section) {
   } catch { return null; }
 }
 const sourceExcerptCache = new Map();
+function storedExcerpt(section) {
+  const ex = section && section.sourceExcerpt;
+  if (ex && ex.text && ex.text.length >= 800 && ["ncbi", "pmc", "openstax"].includes(ex.kind))
+    return { text: ex.text, title: ex.title || "", url: ex.url || "", kind: ex.kind,
+      label: { ncbi: "NCBI Bookshelf", pmc: "PubMed Central", openstax: "OpenStax" }[ex.kind] };
+  return null;
+}
 function sourceExcerpt(book, section) {
+  // A previously found excerpt is saved in the section data, so regeneration
+  // (and quiz/cases) reuse the same real source text with no new searching.
+  const stored = storedExcerpt(section);
+  if (stored) return Promise.resolve(stored);
   // Cached per section (in-flight calls share one search), so the summary,
   // quiz and cases reuse the same excerpt instead of searching again.
   // A found excerpt is kept 30 minutes; a miss only 10, so a transient
@@ -1256,21 +1356,45 @@ function sourceExcerpt(book, section) {
         else if (--pending === 0) resolve(null);
       }));
     });
-  })().then((value) => { entry.done = true; entry.value = value; return value; });
+  })().then((value) => {
+    entry.done = true; entry.value = value;
+    if (value && section) {
+      section.sourceExcerpt = { text: value.text.slice(0, 2500), title: value.title,
+        url: value.url, kind: value.kind, at: Date.now() };
+      saveData();
+    }
+    return value;
+  });
   sourceExcerptCache.set(key, entry);
   return entry.promise;
 }
-async function aiText(prompt, options) {
+function aiQuotaActive() { return Date.now() < aiQuotaUntil; }
+function aiQuotaMessage() {
+  const mins = Math.max(1, Math.ceil((aiQuotaUntil - Date.now()) / 60000));
+  return "Free AI service limit reached. Try again in about " + mins + (mins === 1 ? " minute." : " minutes.");
+}
+function noteAiQuota(response) {
+  // Pollinations free quota: 402 (and 429) mean stop asking, not retry harder.
+  let waitMs = 60000;
+  try {
+    const retryAfter = parseInt(response.headers.get("retry-after") || "", 10);
+    if (Number.isFinite(retryAfter) && retryAfter > 0) waitMs = Math.min(retryAfter * 1000, 5 * 60 * 1000);
+  } catch {}
+  aiQuotaUntil = Math.max(aiQuotaUntil, Date.now() + waitMs);
+}
+async function aiTextInner(prompt, options) {
   const opts = options || {};
-  const attempts = opts.attempts || 3;
-  const timeoutMs = opts.timeoutMs || 90000;
-  const backoffMs = opts.backoffMs == null ? 4000 : opts.backoffMs;
+  if (aiQuotaActive()) return "";
+  const attempts = opts.attempts || 2;
+  const timeoutMs = opts.timeoutMs || 45000;
+  const backoffMs = opts.backoffMs == null ? 3000 : opts.backoffMs;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       const r = await fetchWithTimeout("https://text.pollinations.ai/openai", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: "openai-fast", messages: [{ role: "user", content: prompt }] })
       }, timeoutMs);
+      if (r.status === 402 || r.status === 429) { noteAiQuota(r); return ""; }
       if (r.ok) {
         const d = await r.json();
         const text = d && d.choices && d.choices[0] && d.choices[0].message ? d.choices[0].message.content : "";
@@ -1279,27 +1403,41 @@ async function aiText(prompt, options) {
     } catch {}
     if (attempt < attempts - 1) await new Promise((res) => setTimeout(res, backoffMs * (attempt + 1)));
   }
-  if (opts.getFallback === false) return "";
+  if (opts.getFallback === false || aiQuotaActive()) return "";
   try {
     // GET fallback: keep the instructions (head) and the format reminder
     // (tail); trim the middle (source excerpt), never the instructions.
     const trimmed = prompt.length > 6000 ? prompt.slice(0, 4000) + "\n...\n" + prompt.slice(-1800) : prompt;
     const r = await fetchWithTimeout("https://text.pollinations.ai/" + encodeURIComponent(trimmed) + "?model=openai-fast", null, 30000);
+    if (r.status === 402 || r.status === 429) { noteAiQuota(r); return ""; }
     if (r.ok) { const text = await r.text(); if (text) return text; }
   } catch {}
   return "";
 }
+function aiText(prompt, options) {
+  // Serialize every AI call. Parallel requests to the free service are what
+  // triggered the 402 rate-limit stalls; one at a time is faster in practice.
+  const run = () => aiTextInner(prompt, options);
+  const result = aiChain.then(run, run);
+  aiChain = result.catch(() => {});
+  return result;
+}
 async function aiGenerateLongSummary(book, section) {
-  if (!navigator.onLine) return null;
-  // 2.5s grace for a library hit (OpenStax answers in <1s; PubMed Central
-  // search alone measured 7.9s), then generate without waiting longer.
-  const source = await withDeadline(sourceExcerpt(book, section), 2500);
+  if (!navigator.onLine || aiQuotaActive()) return null;
+  // Library grace, balanced against speed: OpenStax answers in <1s, so a hit
+  // inside 2.5s is used at once. If nothing answered by then, PubMed Central
+  // (search alone measured up to ~8s) gets until 6s total before we generate
+  // without a source. A stored excerpt returns instantly with no searching.
+  const search = sourceExcerpt(book, section);
+  let source = await withDeadline(search, 2500);
+  if (!source && !storedExcerpt(section)) source = await withDeadline(search, 3500);
   const titleEn = section.titleEn || SECTION_EN[section.title] || "";
   // ONE concise call, not 3 parallel batches: parallel requests to the free
   // Pollinations service trigger HTTP 402 rate-limiting, then retries and
   // the GET fallback stall for tens of seconds. Short lines keep 24 points
   // inside one complete, untruncated answer.
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (aiQuotaActive()) return null;
     if (attempt) await new Promise((res) => setTimeout(res, 3000));
     const prompt =
       "Write a detailed medical study summary: exactly 24 numbered points covering, in order, definitions/anatomy/physiology/mechanisms (1-8), main diseases, symptoms, signs, investigations, differential diagnosis (9-16), treatment, complications, prevention, prognosis, exam pearls (17-24).\n" +
@@ -1358,6 +1496,7 @@ function startSummaryJob(book, section, force) {
   if (!navigator.onLine) return null;
   if (!force && section.summaryVersion >= SUMMARY_VERSION) return null;
   if (!force && section.summaryFailedAt && Date.now() - section.summaryFailedAt < 10 * 60 * 1000) return null;
+  if (aiQuotaActive() && !force) return null;
   const job = (async () => {
     try {
       const result = await aiGenerateLongSummary(book, section);
@@ -1373,18 +1512,16 @@ function startSummaryJob(book, section, force) {
         saveData();
         if (view.name === "section" && view.sectionId === section.id)
           toast({ncbi:"Summary ready from NCBI Bookshelf.",pmc:"Summary ready from PubMed Central.",openstax:"Summary ready from OpenStax."}[result.source] || "Summary ready.");
-        // Prefetch the next section so it is ready when he moves on.
-        const idx = book.sections.indexOf(section);
-        const next = book.sections.slice(idx + 1).find((s) => !(s.summaryVersion >= SUMMARY_VERSION));
-        if (next) { ensureSectionSummary(book, next); setTimeout(() => startSummaryJob(book, next), 4000); }
+        // No chaining to the next section: that burned the free AI quota.
       } else {
-        section.summaryFailedAt = Date.now();
+        // Quota failure: allow retry as soon as the cooldown ends, not in 10 min.
+        section.summaryFailedAt = aiQuotaActive() ? aiQuotaUntil - 10 * 60 * 1000 : Date.now();
         saveData();
         if (view.name === "section" && view.sectionId === section.id)
-          toast("Could not prepare the long summary now. The saved summary is still available.");
+          toast(aiQuotaActive() ? aiQuotaMessage() : "Could not prepare the long summary now. The saved summary is still available.");
       }
     } catch {
-      section.summaryFailedAt = Date.now();
+      section.summaryFailedAt = aiQuotaActive() ? aiQuotaUntil - 10 * 60 * 1000 : Date.now();
       saveData();
     } finally {
       summaryJobs.delete(key);
@@ -1400,7 +1537,8 @@ async function waitForSummary(book, section) {
   // immediately and the long summary replaces it in the background,
   // with a toast when it is ready.
   ensureSectionSummary(book, section);
-  if (startSummaryJob(book, section)) toast("Preparing long summary...");
+  if (startSummaryJob(book, section)) toast("Preparing long summary in the background...");
+  else if (aiQuotaActive() && !(section.summaryVersion >= SUMMARY_VERSION)) toast(aiQuotaMessage());
 }
 async function aiGenerateFromSummary(section, kind, book, options = {}) {
   if (!navigator.onLine || !section.summary) return null;
@@ -1491,6 +1629,7 @@ async function addEnglishToQuiz() {
     if (!q.explanationEn && q.explanation) jobs.push(translateArEn(q.explanation).then((v) => { q.explanationEn = v; }));
   });
   await Promise.all(jobs);
+  persistQuiz();
   render();
 }
 async function addEnglishToCases(cases) {
@@ -1508,7 +1647,7 @@ async function addTermAuto() {
   const en = $("#add-term-en").value.trim();
   if (!en) { toast("Enter the term in English."); return; }
   if (allTerms().some((term) => term.en.toLowerCase() === en.toLowerCase())) {
-    toast("This term already exists"); return;
+    toast("المصطلح موجود بالفعل"); return;
   }
   if (!navigator.onLine) { toast("Internet is required to translate the term."); return; }
   toast("Translating the term...");
@@ -2145,7 +2284,6 @@ document.addEventListener("click", async (event) => {
     navigate(el.dataset.view);
     return;
   }
-  if (action === "generation") { toast("Generation is available in the full site."); return; }
   if (action === "open-book") { pickedCaseIds = null; navigate("book", { bookId: el.dataset.book }); return; }
   if (action === "open-section") {
     pickedCaseIds = null;
@@ -2213,7 +2351,7 @@ document.addEventListener("click", async (event) => {
     const ncbi = await ncbiSearchBook(title);
     toast("Dividing the book...");
     const divided = (await aiBookSections(ncbi ? ncbi.sourceTitle : title)) || autoBookSections(title);
-    if (!divided) { toast("Could not divide this book now. Try again."); return; }
+    if (!divided) { toast(aiQuotaActive() ? aiQuotaMessage() : "Could not divide this book now. Try again."); return; }
     const sections = divided.map((section) => typeof section === "string"
       ? { ar: section, en: SECTION_EN[section] || "" } : section);
     userData.books.unshift({
@@ -2232,18 +2370,8 @@ document.addEventListener("click", async (event) => {
     saveData(); render(); return;
   }
 
-  if (action === "generate-summary") {
-    const { book, section } = findSection(el.dataset.book, el.dataset.section);
-    if (!book || !section) return;
-    ensureSectionSummary(book, section);
-    delete section.summaryFailedAt;
-    toast("Preparing summary...");
-    await startSummaryJob(book, section, true);
-    render(); return;
-  }
-
   /* القسم: ملخص وPDF */
-  if (action === "save-summary" || action === "save-pdf") {
+  if (action === "save-pdf") {
     const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!book || !section) return;
     await waitForSummary(book, section);
@@ -2264,8 +2392,9 @@ document.addEventListener("click", async (event) => {
       overlay.remove();
       if (!choice || choice === "cancel") return;
       const pdfSection = { ...section, titleEn: section.titleEn || SECTION_EN[section.title] || "" };
-      const blob = window.makeSummaryPdf(book, pdfSection);
       const fileName = section.title.replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
+      // View renders page images only; building the PDF blob too was wasted work.
+      const blob = choice === "view" ? null : window.makeSummaryPdf(book, pdfSection);
       if (choice === "view") {
         const holder = document.querySelector("#pdf-viewer");
         if (holder) {
@@ -2302,51 +2431,6 @@ document.addEventListener("click", async (event) => {
 
   /* الأسئلة والاختبار */
 
-  if (action === "generate-questions") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
-    if (!section) return;
-    const count = countValue("#quiz-count") || 10;
-    const generated = window.generateSectionQuestions(section, count);
-    if (!generated.length) { toast("You already have all questions for this section."); return; }
-    generated.forEach((q) => section.questions.unshift({ id: uid(), ...q }));
-    saveData(); render(); toast(`${generated.length} new questions generated.`); return;
-  }
-  if (action === "generate-cases" || action === "generate-all-cases") {
-    let book, section, count;
-    if (action === "generate-cases") {
-      ({ book, section } = findSection(el.dataset.book, el.dataset.section));
-      count = countValue("#case-count") || 3;
-    } else {
-      book = userData.books[0];
-      section = book?.sections[0];
-      count = countValue("#all-case-count") || 3;
-      if (!section) { toast("Add a book first."); return; }
-    }
-    if (!section) return;
-    const generated = window.generateSectionCases(section, count);
-    if (!generated.length) { toast("You already have all cases for this section."); return; }
-    generated.forEach((c) => section.cases.unshift({ id: uid(), ...c }));
-    pickedCaseIds = null;
-    saveData(); render(); toast(`${generated.length} new cases generated.`); return;
-  }
-  if (action === "add-question") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
-    const text = $("#question-text").value.trim();
-    const options = $("#question-options").value.split("\n").map((line) => line.trim()).filter(Boolean);
-    const answer = parseInt($("#question-answer").value, 10);
-    if (!section || !text || options.length < 2) { toast("Enter the question and at least two options."); return; }
-    if (answer >= options.length) { toast("Correct answer number exceeds the options."); return; }
-    section.questions.unshift({
-      id: uid(), text, options, answer,
-      explanation: $("#question-explain").value.trim()
-    });
-    saveData(); render(); toast("Question added."); return;
-  }
-  if (action === "delete-question") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
-    if (section) section.questions = section.questions.filter((q) => q.id !== el.dataset.id);
-    saveData(); render(); return;
-  }
   if (action === "open-archive") { navigate("archive"); return; }
   if (action === "open-archive-test") { navigate("archiveTest", { testId: el.dataset.id }); return; }
   if (action === "start-quiz") {
@@ -2354,8 +2438,9 @@ document.addEventListener("click", async (event) => {
     const count = 20;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
+    el.disabled = true; el.textContent = "Preparing...";
     await waitForSummary(book, section);
-    toast("Preparing the quiz from the summary...");
+    toast("Preparing 20 questions from the summary...");
     let generated = normalizeAiQuestions(
       await aiGenerateFromSummary(section, "quiz", book, { count, excludeTitles: usedTexts }), usedTexts);
     if (generated.length < count) {
@@ -2371,12 +2456,18 @@ document.addEventListener("click", async (event) => {
       generated = [...generated, ...local];
     }
     const questions = generated.slice(0, count).map((q) => ({ id: uid(), ...q }));
-    if (!questions.length) { toast("Could not prepare the quiz now. Try again."); return; }
-    if (questions.length < count) toast(`${questions.length} questions generated.`);
+    if (questions.length < count) {
+      // Never start a short quiz silently: exactly 20, or an honest retry.
+      el.disabled = false; el.textContent = "Start Quiz";
+      toast(aiQuotaActive() ? aiQuotaMessage()
+        : `Could not prepare 20 questions now (${questions.length} ready). Try again.`);
+      return;
+    }
     quizState = {
       bookId: el.dataset.book, sectionId: el.dataset.section, sectionTitle: section.title,
       questions, index: 0, answers: Array(questions.length).fill(null), finished: false
     };
+    persistQuiz();
     navigate("quiz");
     addEnglishToQuiz();
     return;
@@ -2384,53 +2475,21 @@ document.addEventListener("click", async (event) => {
   if (action === "answer") {
     if (!quizState) return;
     quizState.answers[parseInt(el.dataset.q || quizState.index, 10)] = parseInt(el.dataset.index, 10);
+    persistQuiz();
     render(); return;
   }
-  if (action === "finish-quiz") {
-    if (!quizState) return;
-    quizState.finished = true;
-    const correct = quizState.answers.filter((answer, i) => answer === quizState.questions[i].answer).length;
-    const number = (userData.attempts || []).reduce((max, item) => Math.max(max, item.number || 0), 0) + 1;
-    userData.attempts.unshift({
-      id: uid(), number, date: Date.now(), total: quizState.questions.length, correct,
-      bookId: quizState.bookId, sectionId: quizState.sectionId, sectionTitle: quizState.sectionTitle,
-      questions: quizState.questions, answers: quizState.answers
-    });
-    saveData(); render(); return;
-  }
+  if (action === "finish-quiz") { finishQuiz(); return; }
   if (action === "next-question") {
     if (!quizState) return;
     if (quizState.index + 1 < quizState.questions.length) {
       quizState.index += 1;
-    } else {
-      quizState.finished = true;
-      const correct = quizState.answers.filter((answer, i) => answer === quizState.questions[i].answer).length;
-      const number = (userData.attempts || []).reduce((max, item) => Math.max(max, item.number || 0), 0) + 1;
-      userData.attempts.unshift({
-        id: uid(), number, date: Date.now(), total: quizState.questions.length, correct,
-        bookId: quizState.bookId, sectionId: quizState.sectionId, sectionTitle: quizState.sectionTitle,
-        questions: quizState.questions, answers: quizState.answers
-      });
-      saveData();
-    }
-    render(); return;
+      persistQuiz();
+      render();
+    } else finishQuiz();
+    return;
   }
 
   /* الحالات */
-  if (action === "add-case") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
-    const title = $("#case-title").value.trim();
-    const story = $("#case-story").value.trim();
-    if (!section || !title || !story) { toast("Enter the case title and case details."); return; }
-    section.cases.unshift({
-      id: uid(), title, story,
-      questions: $("#case-questions").value.trim(),
-      diagnosis: $("#case-diagnosis").value.trim(),
-      treatment: $("#case-treatment").value.trim()
-    });
-    pickedCaseIds = null;
-    saveData(); render(); toast("Case added."); return;
-  }
   if (action === "open-section-cases") {
     navigate("sectionCases", { bookId: el.dataset.book, sectionId: el.dataset.section });
     return;
@@ -2441,8 +2500,9 @@ document.addEventListener("click", async (event) => {
     // Remove previously saved generic cases: they are not section-specific.
     section.cases = (section.cases || []).filter((c) => !GENERIC_CASE_TITLES.includes(c.title));
     if (section.cases.length < 10) {
+      el.disabled = true; el.textContent = "Preparing...";
       await waitForSummary(book, section);
-      toast("Preparing clinical cases...");
+      toast("Preparing 10 clinical cases...");
       for (let attempt = 0; attempt < 2 && section.cases.length < 10; attempt++) {
         const taken = allCaseTitles();
         const aiCases = await aiGenerateFromSummary(section, "cases", book,
@@ -2453,28 +2513,14 @@ document.addEventListener("click", async (event) => {
       }
       saveData();
       if (section.cases.length < 10) {
-        toast(section.cases.length
-          ? `Only ${section.cases.length} section cases are ready. Try again for more.`
-          : "Could not prepare cases for this section now. Try again.");
+        toast(aiQuotaActive() ? aiQuotaMessage()
+          : section.cases.length
+            ? `Only ${section.cases.length} section cases are ready. Try again for more.`
+            : "Could not prepare cases for this section now. Try again.");
       }
     }
     pickedCaseIds = section.cases.slice(0, 10).map((item) => item.id);
     render(); addEnglishToCases(section.cases.slice(0, 10)); return;
-  }
-  if (action === "pick-cases") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
-    const count = countValue("#case-count");
-    if (!count) { toast("Choose the number of cases."); return; }
-    if (!section?.cases.length) { toast("No saved cases in this section."); return; }
-    pickedCaseIds = shuffle(section.cases).slice(0, count).map((item) => item.id);
-    render(); return;
-  }
-  if (action === "pick-all-cases") {
-    const count = countValue("#all-case-count");
-    if (!count) { toast("Choose the number of cases."); return; }
-    if (!allCases().length) { toast("No saved cases."); return; }
-    pickedCaseIds = shuffle(allCases()).slice(0, count).map((item) => item.id);
-    render(); return;
   }
 });
 
@@ -2495,7 +2541,10 @@ document.addEventListener("click", async (event) => {
     userData = loadLocalData(savedUser);
     saveLocalData();
     try { view = JSON.parse(sessionStorage.getItem("internDoctor.view")) || { name: "home" }; } catch { view = { name: "home" }; }
-    viewStack = [];
+    try { viewStack = JSON.parse(sessionStorage.getItem("internDoctor.viewStack")) || []; } catch { viewStack = []; }
+    if (!Array.isArray(viewStack)) viewStack = [];
+    restoreQuiz();
+    if (view.name === "quiz" && !quizState) view = { name: "books" };
     render();
     // من غير password ما نقدرش نفتح جلسة قاعدة بيانات جديدة؛
     // لو إعدادات Firebase موجودة، تسجيل الدخول من جديد بيكمل المزامنة.
@@ -2505,7 +2554,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=114", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=115", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

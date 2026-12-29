@@ -109,6 +109,20 @@
     }
     newPage(true);
 
+    // Honest provenance inside the PDF too: real library source, or AI/local.
+    const sourceLabels = { ncbi: "NCBI Bookshelf", pmc: "PubMed Central", openstax: "OpenStax" };
+    const sourceLine = sourceLabels[section.summarySource]
+      ? "Source: " + sourceLabels[section.summarySource] +
+        (section.summarySourceTitle ? " — " + section.summarySourceTitle : "")
+      : section.summarySource === "ai" ? "AI-generated summary" : "Saved summary";
+    ctx.font = "26px Arial, sans-serif";
+    ctx.fillStyle = "#5f7d87";
+    ctx.direction = "ltr";
+    ctx.textAlign = "left";
+    const sourceLines = wrapLines(ctx, sourceLine, W - margin * 2);
+    for (const line of sourceLines.slice(0, 2)) { ctx.fillText(line, margin, y); y += 38; }
+    y += 18;
+
     for (const block of blocks) {
       if (y > H - 300) newPage(false);
       // عنوان القسم داخل شريط مميز
