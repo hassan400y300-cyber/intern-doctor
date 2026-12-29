@@ -808,7 +808,6 @@ function renderBook() {
     ${backButton()}
     <section class="panel">
       <h2>${escapeHtml(book.title)}</h2>
-      ${book.ncbi ? `<p><a class="tag" href="${escapeHtml(book.ncbi.sourceUrl)}" target="_blank" rel="noopener">NCBI Bookshelf</a></p>` : ""}
     </section>
     <div class="section-head"><h2>Book Sections</h2></div>
     ${book.sections.length ? `<section class="grid cards">
@@ -850,7 +849,6 @@ function renderSection() {
     <section class="panel">
       <span class="tag">${escapeHtml(book.title)}</span>
       <h2 style="margin-top:10px">${sectionTitleHtml(section.title, section.titleEn)}</h2>
-      ${section.summarySourceUrl && ["ncbi","pmc","openstax"].includes(section.summarySource) ? `<p><a class="tag" href="${escapeHtml(section.summarySourceUrl)}" target="_blank" rel="noopener">${{ncbi:"NCBI Bookshelf",pmc:"PubMed Central",openstax:"OpenStax"}[section.summarySource]}</a></p>` : ""}
       <button class="btn block" data-action="save-pdf" data-book="${book.id}" data-section="${section.id}">${summaryJobs.has(book.id + ":" + section.id) ? "Preparing summary..." : "PDF"}</button>
       <div class="form-row" style="flex-wrap:nowrap;margin-top:12px">
         <button class="btn" style="flex:1" data-action="start-quiz" data-book="${book.id}" data-section="${section.id}">Start Quiz</button>
@@ -1607,7 +1605,7 @@ function startSummaryJob(book, section, force) {
         delete section.longSummary;
         saveData();
         if (view.name === "section" && view.sectionId === section.id)
-          toast({ncbi:"Book text ready from NCBI Bookshelf.",pmc:"Book text ready from PubMed Central.",openstax:"Book text ready from OpenStax."}[result.source] || "Summary ready.");
+          toast("Summary ready.");
         // No chaining to the next section: that burned the free AI quota.
       } else {
         // Quota failure: allow retry as soon as the cooldown ends, not in 10 min.
@@ -2443,7 +2441,7 @@ document.addEventListener("click", async (event) => {
     if (!title) { toast("Enter the book name."); return; }
     const existing = userData.books.find((book) => book.title.trim().toLowerCase() === title.toLowerCase());
     if (existing) { navigate("book", { bookId: existing.id }); toast("This book already exists."); return; }
-    toast("Searching NCBI Bookshelf...");
+    toast("Preparing the book...");
     const ncbi = await ncbiSearchBook(title);
     toast("Dividing the book...");
     const divided = (await aiBookSections(ncbi ? ncbi.sourceTitle : title)) || autoBookSections(title);
@@ -2650,7 +2648,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=117", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=118", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
