@@ -640,6 +640,7 @@ function renderBook() {
     ${backButton()}
     <section class="panel">
       <h2>${escapeHtml(book.title)}</h2>
+      ${book.ncbi ? `<p><a class="tag" href="${escapeHtml(book.ncbi.sourceUrl)}" target="_blank" rel="noopener">NCBI Bookshelf</a></p>` : ""}
     </section>
     <div class="section-head"><h2>Book Sections</h2></div>
     ${book.sections.length ? `<section class="grid cards">
@@ -937,6 +938,50 @@ function termCategoryFor(en) {
   if (t.startsWith("-") || t.endsWith("-")) return "Prefixes and Suffixes";
   return "My Terms";
 }
+
+/* NCBI Bookshelf: free medical books library */
+async function ncbiSearchBook(title) {
+  if (!navigator.onLine) return null;
+  try {
+    const q = encodeURIComponent('"' + title + '"[Title]');
+    const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + q + "&retmode=json&retmax=5");
+    if (!r.ok) return null;
+    const ids = ((await r.json()).esearchresult || {}).idlist || [];
+    if (!ids.length) return null;
+    const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
+    if (!r2.ok) return null;
+    const result = (await r2.json()).result || {};
+    for (const id of ids) {
+      const item = result[id];
+      if (item && item.rtype === "book" && item.accessionid) {
+        return { ncbiId: id, accessionId: item.accessionid, bookSlug: item.book || "",
+          sourceTitle: item.title || title,
+          sourceUrl: "https://www.ncbi.nlm.nih.gov/books/" + item.accessionid + "/" };
+      }
+    }
+    return null;
+  } catch { return null; }
+}
+async function ncbiChapterExcerpt(book, section) {
+  if (!book || !book.ncbi || !navigator.onLine) return "";
+  try {
+    const topic = section.titleEn || section.title;
+    const q = encodeURIComponent(topic + " AND " + (book.ncbi.bookSlug || book.title) + "[Book]");
+    const r = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=" + q + "&retmode=json&retmax=3");
+    if (!r.ok) return "";
+    const ids = ((await r.json()).esearchresult || {}).idlist || [];
+    if (!ids.length) return "";
+    const r2 = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=" + ids.join(",") + "&retmode=json");
+    const result = r2.ok ? ((await r2.json()).result || {}) : {};
+    const acc = ids.map((id) => result[id] && (result[id].chapteraccessionid || result[id].accessionid)).find(Boolean);
+    if (!acc) return "";
+    const page = await fetch("https://www.ncbi.nlm.nih.gov/books/" + acc + "/");
+    if (!page.ok) return "";
+    const doc = new DOMParser().parseFromString(await page.text(), "text/html");
+    doc.querySelectorAll("script,style,nav,header,footer").forEach((el) => el.remove());
+    return (doc.body ? doc.body.textContent : "").replace(/\s+/g, " ").trim().slice(0, 6000);
+  } catch { return ""; }
+}
 async function aiText(prompt) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -960,21 +1005,23 @@ async function aiText(prompt) {
 }
 async function aiGenerateLongSummary(book, section) {
   if (!navigator.onLine) return null;
-  const prompt = "Write a very long, comprehensive, detailed study summary covering at least 80% of this section from the book \"" + book.title + "\", section: " + section.title + ". Mix Arabic and English within each point (Arabic explanation with English medical terms, then English line). Use many numbered points (at least 25), covering definitions, anatomy/physiology, mechanisms, diseases, symptoms, signs, investigations, differential diagnosis, treatment, complications, and exam pearls. End with Key Points section. Return plain text only.";
+  const excerpt = await ncbiChapterExcerpt(book, section);
+  const prompt = "Write a very long, comprehensive, detailed study summary covering at least 80% of this section from the book \"" + book.title + "\", section: " + section.title + (excerpt ? ". Base it on this NCBI Bookshelf source text:\n" + excerpt + "\n" : "") + ". Mix Arabic and English within each point (Arabic explanation with English medical terms, then English line). Use many numbered points (at least 25), covering definitions, anatomy/physiology, mechanisms, diseases, symptoms, signs, investigations, differential diagnosis, treatment, complications, and exam pearls. End with Key Points section. Return plain text only.";
   try {
     const text = await aiText(prompt);
     return text && text.length > 2000 ? text : null;
   } catch { return null; }
 }
-async function aiGenerateFromSummary(section, kind) {
+async function aiGenerateFromSummary(section, kind, book) {
   if (!navigator.onLine || !section.summary) return null;
   const prompt = kind === "quiz"
     ? "From this medical section summary, write the 20 most important above-average MCQ questions with similar plausible options. Arabic first line, English second line for question, options and explanation. Return ONLY a JSON array of 20 objects: {\"text\":\"Arabic\\nEnglish\",\"options\":[4 strings Arabic\\nEnglish],\"answer\":0,\"explanation\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000)
     : "From this medical section summary, write the 10 most famous clinical cases that belong ONLY to this exact section topic and no other system/section, never repeating any case already used or used in any other section at above-average level with rich detailed analysis: presentation, examination findings, investigations with values, differential diagnosis reasoning, diagnosis explanation, and detailed management. Make story, diagnosis and treatment each detailed multi-sentence analysis. Arabic first line, English second line. Return ONLY a JSON array of 10 objects: {\"title\":\"Arabic\\nEnglish\",\"story\":\"Arabic\\nEnglish\",\"diagnosis\":\"Arabic\\nEnglish\",\"treatment\":\"Arabic\\nEnglish\"}. Summary:\n" + section.summary.slice(0, 9000);
+  const excerpt = book ? await ncbiChapterExcerpt(book, section) : "";
   const exclude = kind === "cases" && section.cases && section.cases.length
     ? "\nDo NOT repeat these existing cases: " + section.cases.map((c) => c.title).join(" | ") : "";
   try {
-    const text = await aiText(prompt + exclude);
+    const text = await aiText(prompt + (excerpt ? "\nNCBI Bookshelf source text:\n" + excerpt : "") + exclude);
     const match = String(text).match(/\[[\s\S]*\]/);
     if (!match) return null;
     const arr = JSON.parse(match[0]);
@@ -1521,13 +1568,15 @@ document.addEventListener("click", async (event) => {
     if (!title) { toast("Enter the book name."); return; }
     const existing = userData.books.find((book) => book.title.trim().toLowerCase() === title.toLowerCase());
     if (existing) { navigate("book", { bookId: existing.id }); toast("This book already exists."); return; }
+    toast("Searching NCBI Bookshelf...");
+    const ncbi = await ncbiSearchBook(title);
     toast("Dividing the book...");
-    const divided = (await aiBookSections(title)) || autoBookSections(title);
+    const divided = (await aiBookSections(ncbi ? ncbi.sourceTitle : title)) || autoBookSections(title);
     if (!divided) { toast("Could not divide this book now. Try again."); return; }
     const sections = divided.map((section) => typeof section === "string"
       ? { ar: section, en: SECTION_EN[section] || "" } : section);
     userData.books.unshift({
-      id: uid(), title,
+      id: uid(), title, ncbi: ncbi || undefined,
       sectionsVersion: 2,
       sections: sections.map((section) => ({
         id: uid(), title: section.ar, titleEn: section.en, summary: "", examPoints: "", questions: [], cases: []
@@ -1664,12 +1713,12 @@ document.addEventListener("click", async (event) => {
   if (action === "open-archive") { navigate("archive"); return; }
   if (action === "open-archive-test") { navigate("archiveTest", { testId: el.dataset.id }); return; }
   if (action === "start-quiz") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
+    const { book, section } = findSection(el.dataset.book, el.dataset.section);
     const count = 20;
     if (!section) return;
     const usedTexts = (userData.attempts || []).flatMap((item) => (item.questions || []).map((q) => q.text));
     toast("Preparing the quiz from the summary...");
-    const aiQuestions = await aiGenerateFromSummary(section, "quiz");
+    const aiQuestions = await aiGenerateFromSummary(section, "quiz", book);
     const generated = aiQuestions
       ? aiQuestions.slice(0, count).map((q) => {
           const t = splitArEn(q.text); const e = splitArEn(q.explanation);
@@ -1743,11 +1792,11 @@ document.addEventListener("click", async (event) => {
     return;
   }
   if (action === "show-cases") {
-    const { section } = findSection(el.dataset.book, el.dataset.section);
+    const { book, section } = findSection(el.dataset.book, el.dataset.section);
     if (!section) return;
     if (section.cases.length < 10) {
       toast("Preparing clinical cases...");
-      const aiCases = await aiGenerateFromSummary(section, "cases");
+      const aiCases = await aiGenerateFromSummary(section, "cases", book);
       if (aiCases) {
         aiCases.filter((c) => !section.cases.some((old) => old.title === splitArEn(c.title).ar)).slice(0, 10 - section.cases.length).forEach((c) => {
           const t = splitArEn(c.title), st = splitArEn(c.story), d = splitArEn(c.diagnosis), tr = splitArEn(c.treatment);
@@ -1807,7 +1856,7 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=108", { updateViaCache: "none" }).catch((error) =>
+    navigator.serviceWorker.register("sw.js?v=109", { updateViaCache: "none" }).catch((error) =>
       console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();
