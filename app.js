@@ -760,8 +760,8 @@ function renderTerms() {
       : `<section class="card empty">No matching terms.</section>`}
     ` : `
       ${terms.length
-        ? `<section class="grid cards" style="margin-top:16px">${terms.slice(0, termState.limit || 100).map(termCard).join("")}</section>
-           ${terms.length > (termState.limit || 100) ? `<button class="btn block ghost" style="margin-top:14px" data-action="terms-more">Show More</button>` : ""}`
+        ? `<section class="grid cards terms-grid" id="terms-grid" style="margin-top:16px">${terms.slice(0, Math.min(termState.limit || 100, 400)).map(termCard).join("")}</section>
+           ${terms.length > Math.min(termState.limit || 100, 400) && (termState.limit || 100) < 400 ? `<button class="btn block ghost" id="terms-more-btn" style="margin-top:14px" data-action="terms-more">Show More</button>` : ""}`
         : `<section class="card empty" style="margin-top:16px">No matching terms.</section>`}
     `}
   </div>`;
@@ -1709,32 +1709,55 @@ async function translateArEn(text) {
     return (d && d[0] ? d[0].map((part) => part[0] || "").join("") : "").trim();
   } catch { return ""; }
 }
+/* Batched rendering for translation enrichment: many small translations
+   finishing one by one must not each re-render the whole page (lag).
+   Renders are coalesced to at most one every 300ms, and translation
+   requests run through a small pool instead of ~100 at once. */
+let scheduledRenderTimer = null;
+function scheduleRender() {
+  if (scheduledRenderTimer) return;
+  scheduledRenderTimer = setTimeout(() => {
+    scheduledRenderTimer = null;
+    render();
+  }, 300);
+}
+async function runTranslationJobs(jobs) {
+  let next = 0;
+  async function worker() {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      try { await job(); } catch { /* translation is best-effort */ }
+      scheduleRender();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, jobs.length) }, worker));
+}
 async function addEnglishToQuiz() {
   if (!quizState) return;
   const jobs = [];
   quizState.questions.forEach((q) => {
-    if (!q.textEn) jobs.push(translateArEn(q.text).then((v) => { q.textEn = v; render(); }));
+    if (!q.textEn) jobs.push(async () => { q.textEn = await translateArEn(q.text); });
     if (!q.optionsEn || q.optionsEn.some((v) => !v)) {
       q.optionsEn = q.optionsEn || [];
       q.options.forEach((o, i) => {
-        if (!q.optionsEn[i]) jobs.push(translateArEn(o).then((v) => { q.optionsEn[i] = v; render(); }));
+        if (!q.optionsEn[i]) jobs.push(async () => { q.optionsEn[i] = await translateArEn(o); });
       });
     }
-    if (!q.explanationEn && q.explanation) jobs.push(translateArEn(q.explanation).then((v) => { q.explanationEn = v; }));
+    if (!q.explanationEn && q.explanation) jobs.push(async () => { q.explanationEn = await translateArEn(q.explanation); });
   });
-  await Promise.all(jobs);
+  await runTranslationJobs(jobs);
   persistQuiz();
   render();
 }
 async function addEnglishToCases(cases) {
   const jobs = [];
   cases.forEach((c) => {
-    if (!c.titleEn) jobs.push(translateArEn(c.title).then((v) => { c.titleEn = v; render(); }));
-    if (!c.storyEn) jobs.push(translateArEn(c.story).then((v) => { c.storyEn = v; render(); }));
-    if (!c.diagnosisEn && c.diagnosis) jobs.push(translateArEn(c.diagnosis).then((v) => { c.diagnosisEn = v; render(); }));
-    if (!c.treatmentEn && c.treatment) jobs.push(translateArEn(c.treatment).then((v) => { c.treatmentEn = v; render(); }));
+    if (!c.titleEn) jobs.push(async () => { c.titleEn = await translateArEn(c.title); });
+    if (!c.storyEn) jobs.push(async () => { c.storyEn = await translateArEn(c.story); });
+    if (!c.diagnosisEn && c.diagnosis) jobs.push(async () => { c.diagnosisEn = await translateArEn(c.diagnosis); });
+    if (!c.treatmentEn && c.treatment) jobs.push(async () => { c.treatmentEn = await translateArEn(c.treatment); });
   });
-  await Promise.all(jobs);
+  await runTranslationJobs(jobs);
   saveData(); render();
 }
 async function addTermAuto() {
@@ -2390,6 +2413,7 @@ document.addEventListener("click", async (event) => {
     termState.category = el.dataset.category;
     termState.studyIds = null;
     termState.flashIndex = 0;
+    termState.limit = 100;
     const strip = el.closest(".chips");
     const savedScroll = strip ? strip.scrollLeft : 0;
     render();
@@ -2407,7 +2431,18 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "terms-more") { termState.limit = (termState.limit || 100) + 100; render(); return; }
+  if (action === "terms-more") {
+    // Append the next 100 cards only (no full-page re-render), capped at
+    // 400 rendered cards so the page never gets heavy on the phone.
+    const grid = document.querySelector("#terms-grid");
+    const terms = filteredTerms();
+    const from = Math.min(termState.limit || 100, 400);
+    const to = Math.min(from + 100, 400, terms.length);
+    termState.limit = to;
+    if (grid && to > from) grid.insertAdjacentHTML("beforeend", terms.slice(from, to).map(termCard).join(""));
+    if (to >= Math.min(400, terms.length)) el.remove();
+    return;
+  }
   if (action === "term-mode") { termState.mode = el.dataset.mode; termState.flipped = false; render(); return; }
   if (action === "clear-study") { termState.studyIds = null; render(); return; }
   if (action === "toggle-learned") {
@@ -2668,7 +2703,23 @@ document.addEventListener("click", async (event) => {
     renderAuth();
   }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js?v=119", { updateViaCache: "none" }).catch((error) =>
-      console.warn("تعذر تشغيل وضع الأوفلاين:", error));
+    // When a new version's worker takes over an already-controlled page,
+    // reload once so the fresh files are used instead of the cached old
+    // ones. First install (no previous controller) does not reload.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloadingForUpdate = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register("sw.js?v=120", { updateViaCache: "none" })
+      .then((registration) => {
+        registration.update().catch(() => {});
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") registration.update().catch(() => {});
+        });
+      })
+      .catch((error) => console.warn("تعذر تشغيل وضع الأوفلاين:", error));
   }
 })();

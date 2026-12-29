@@ -1,13 +1,13 @@
-const CACHE_NAME = "intern-doctor-v119";
+const CACHE_NAME = "intern-doctor-v120";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=119",
-  "./generate.js?v=119",
-  "./pdf.js?v=119",
-  "./app.js?v=119",
-  "./terms.js?v=119",
-  "./firebase-config.js?v=119",
+  "./styles.css?v=120",
+  "./generate.js?v=120",
+  "./pdf.js?v=120",
+  "./app.js?v=120",
+  "./terms.js?v=120",
+  "./firebase-config.js?v=120",
   "./manifest.webmanifest",
   "./icon.svg"
 ];
@@ -15,7 +15,11 @@ const APP_SHELL = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      // cache:"reload" bypasses the HTTP cache so a new version never
+      // precaches stale files. One failed file must not block install.
+      .then((cache) => Promise.allSettled(
+        APP_SHELL.map((url) => cache.add(new Request(url, { cache: "reload" })))
+      ))
       .then(() => self.skipWaiting())
   );
 });
@@ -35,21 +39,52 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // طلبات Firebase وقاعدة البيانات ما تتخزنش في الكاش.
+  // Firebase / library / translation requests are never cached.
   if (url.origin !== self.location.origin) return;
+  // The worker script itself always comes from the network so updates
+  // are detected immediately (registration also uses updateViaCache:"none").
+  if (url.pathname.endsWith("/sw.js")) return;
 
-  // الصفحة والملفات الأساسية: النت الأول عشان أي تعديل جديد يظهر على طول،
-  // والكاش بديل بس لو النت قاطع (أوفلاين).
-  event.respondWith(
-    fetch(request, { cache: "no-store" })
-      .then((response) => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return response;
+  const isVersionedAsset = url.searchParams.has("v");
+
+  if (isVersionedAsset) {
+    // Versioned assets (?v=NNN) are immutable: cache-first, exact match.
+    // A new version link requests different URLs, so it can never be
+    // served the old files, and repeat opens are instant.
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        });
       })
-      .catch(() => caches.match(request, { ignoreSearch: true })
-        .then((cached) => cached || caches.match("./index.html")))
+    );
+    return;
+  }
+
+  // Page navigations and unversioned files: stale-while-revalidate.
+  // Serve the cached copy instantly, refresh it in the background so
+  // the next open has the newest page. Offline falls back to cache.
+  event.respondWith(
+    caches.match(request, { ignoreSearch: true }).then((cached) => {
+      const network = fetch(request, { cache: "no-store" })
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached || caches.match("./index.html"));
+      if (cached) {
+        event.waitUntil(network.catch(() => {}));
+        return cached;
+      }
+      return network;
+    })
   );
 });

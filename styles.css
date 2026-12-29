@@ -92,6 +92,8 @@ a { color: inherit; }
 .grid { display: grid; gap: 14px; }
 .grid.stats { grid-template-columns: repeat(3, 1fr); margin: 16px 0; }
 .grid.cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+/* Off-screen term cards skip layout/paint until scrolled near. */
+.terms-grid .card { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .card {
   background: linear-gradient(160deg, var(--surface-2), var(--surface));
   border: 1px solid var(--border); border-radius: var(--radius);
