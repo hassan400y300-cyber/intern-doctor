@@ -277,21 +277,9 @@
     return out;
   }
 
-  window.generateSectionQuestions = function (section, count, extraExisting) {
-    const existing = new Set([...(section.questions || []).map((q) => q.text), ...(extraExisting || [])]);
-    const matched = bankFor(section.title);
-    const bank = [...hardFor(section.title), ...(matched ? matched.questions : [])].filter((q) => !existing.has(q.text));
-    const hardCount = hardFor(section.title).filter((q) => !existing.has(q.text)).length;
-    const picked = [...shuffle(bank.slice(0, hardCount)), ...shuffle(bank.slice(hardCount))].slice(0, count);
-    const filled = picked.map((q) => shuffle([...q.options].map((option, i) => ({ option, correct: i === q.answer }))).reduce((acc, item, i) => { acc.options.push(item.option); if (item.correct) acc.answer = i; return acc; }, { ...q, options: [], answer: 0 }))
-    if (filled.length < count) filled.push(...termQuestions(section, count - filled.length, existing));
-    return filled;
-  };
-  window.generateSectionCases = function (section, count) {
-    const existing = new Set((section.cases || []).map((c) => c.title));
-    const matched = bankFor(section.title);
-    if (!matched) return [];
-    const bank = matched.cases.filter((c) => !existing.has(c.title));
-    return shuffle(bank).slice(0, count).map((c) => ({ ...c }));
-  };
+  // Local banks are NOT used: quiz questions and cases must be generated
+  // from the section summary. A bank set presented as summary questions
+  // was one reason the content did not match the book Hassan typed.
+  window.generateSectionQuestions = function () { return []; };
+  window.generateSectionCases = function () { return []; };
 })();
